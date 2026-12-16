@@ -18,7 +18,7 @@ import SwiftUI
 //                                     every onboarding screen to PNG (ImageRenderer, light
 //                                     and dark); needs no visible screen
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
     let state = AppState.shared
     var statusItem: NSStatusItem?
     let popover = NSPopover()
@@ -45,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         updateItem.action = #selector(UpdateController.menuAction)
         appMenu.addItem(updateItem)
         appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",").target = self
         appMenu.addItem(withTitle: "Quit Freefall", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         main.addItem(appItem)
@@ -88,8 +89,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         state.overlay.model.visible = state.showBuddy
         state.overlay.model.followPointer = state.followCursor
         state.overlay.show()
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+                     NSWorkspace.sessionDidResignActiveNotification] {
+            workspace.addObserver(self, selector: #selector(endListeningForSleep(_:)), name: name, object: nil)
+        }
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(endListeningForSleep(_:)),
+            name: Notification.Name("com.apple.screenIsLocked"), object: nil)
         indicatorObserver = state.$status.combineLatest(state.$live, state.$captureMode, state.$privateApp)
-            .combineLatest(state.$label, state.$listening)
+            .combineLatest(state.$label, state.$listening, state.$continuous)
+            .combineLatest(state.$screenSharing)
             .sink { [weak self] _ in
                 // Published emits before the properties are set.
                 DispatchQueue.main.async { self?.refreshIndicator() }
@@ -98,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             guard let self, self.windows["onboarding"]?.isVisible != true else { return }
             self.show("disclosure")
         }
+        state.closeDisclosure = { [weak self] in self?.windows["disclosure"]?.close() }
 
         state.runOnboarding = { [weak self] in self?.rerunOnboarding() }
         state.shortcutsChanged = { [weak self] in self?.registerShortcuts() }
@@ -106,6 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // or without a key is offered the ChatGPT plan without opening Settings.
         if state.modelOffer != nil { state.checkChatGPTPlan() }
         if !state.onboarded { show("onboarding") } else { state.connect() }
+        if state.onboarded && AppWindows.requestedPane != nil { show("settings") }
     }
 
     /// Settings > General > Run onboarding again: a fresh flow from the welcome.
@@ -217,32 +228,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             : (held ? SystemShortcuts.note(talk) : nil)
     }
 
+    @objc private func endListeningForSleep(_ notification: Notification) {
+        state.stopContinuous()
+    }
+
     func applicationWillTerminate(_ n: Notification) {
+        state.stopLocally()
         state.session?.close()
         state.brain.stop()  // only stops a brain this app started
     }
 
-    /// "Screen → OpenAI" next to the icon while frames stream, with the full
-    /// sentence as tooltip and accessibility label; the bare icon otherwise.
+    /// Keep one stable square even on notched displays. The popover,
+    /// tooltip and VoiceOver label carry the full sharing notice.
     func refreshIndicator() {
         guard let item = statusItem, let b = item.button else { return }
         let activity = state.menuBarActivity
         b.image = StatusIcon.image(running: activity.isActive)
         let label = activity.displayLabel
         let word = label == .idle ? "" : ", \(label.word)"
-        if state.status == .connected {
-            item.length = NSStatusItem.variableLength
-            b.imagePosition = .imageLeading
-            b.title = " " + state.menuBarTitle
-            b.toolTip = "\(state.sendingText). Hold \(state.companion.talk.display) to talk."
-            b.setAccessibilityLabel("Freefall\(word). \(state.sendingText)")
-        } else {
-            item.length = NSStatusItem.squareLength
-            b.title = ""
-            b.imagePosition = .imageOnly
-            b.toolTip = "Freefall: hold \(state.companion.talk.display) to talk. Not sending anything."
-            b.setAccessibilityLabel("Freefall\(word)")
-        }
+        item.length = NSStatusItem.squareLength
+        b.title = ""
+        b.imagePosition = .imageOnly
+        let mic = state.microphoneOpen ? "麦克风开" : "麦克风关"
+        let sharing = state.status == .connected ? state.sendingText : "未连接"
+        let detail = "Freefall\(word) · \(mic) · \(sharing)"
+        b.toolTip = detail
+        b.setAccessibilityLabel(detail)
     }
 
     @objc func togglePopover() {
@@ -288,6 +299,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         updateItem.isEnabled = u.menuEnabled
     }
 
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === windows["disclosure"] else { return }
+        windows["disclosure"] = nil
+        state.cancelPendingLive(closeWindow: false)
+    }
+
     func show(_ name: String) {
         popover.performClose(nil)
         if let w = windows[name] {
@@ -300,6 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if name != "disclosure" { self?.state.connect() }  // accepting connects by itself
         }
         w.isReleasedWhenClosed = false
+        if name == "disclosure" { w.delegate = self }
         w.center()
         windows[name] = w
         w.makeKeyAndOrderFront(nil)
@@ -308,16 +326,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 }
 
 enum AppWindows {
+    static var requestedPane: SettingsView.Pane? {
+        let args = CommandLine.arguments
+        if args.contains("--privacy") { return .privacy }
+        if args.contains("--voice") { return .voice }
+        if args.contains("--models") { return .models }
+        return nil
+    }
+
     static func make(_ name: String, state: AppState, onboardingDone: @escaping () -> Void = {}) -> NSWindow {
         let view: AnyView
         var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
         var title = "Freefall"
         switch name {
         case "onboarding":
-            view = AnyView(OnboardingView(state: state, finish: onboardingDone))
+            let flow = CommandLine.arguments.contains("--models") ? OnboardingFlow(step: .model) : OnboardingFlow()
+            view = AnyView(OnboardingView(state: state, flow: flow, finish: onboardingDone))
             style.insert(.fullSizeContentView)
         case "settings":
-            view = AnyView(SettingsView(state: state))
+            view = AnyView(SettingsView(state: state, pane: requestedPane ?? .general))
             title = "Settings"
             style.insert(.fullSizeContentView)
         case "history":
@@ -347,7 +374,7 @@ enum AppWindows {
     }
 }
 
-/// Menu-bar icon: template outline, with an orange dot during tasks or microphone capture.
+/// Menu-bar icon: template outline, with a dot during tasks or microphone capture.
 enum StatusIcon {
     static func image(running: Bool) -> NSImage {
         let size = NSSize(width: 18, height: 18)
@@ -364,12 +391,12 @@ enum StatusIcon {
             NSColor.black.setStroke()
             p.stroke()
             if running {
-                NSColor(srgbRed: 1, green: 0.384, blue: 0.2, alpha: 1).setFill()
+                NSColor.black.setFill()
                 NSBezierPath(ovalIn: NSRect(x: 13, y: 13, width: 4, height: 4)).fill()
             }
             return true
         }
-        img.isTemplate = !running
+        img.isTemplate = true
         return img
     }
 }

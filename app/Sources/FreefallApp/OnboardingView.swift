@@ -16,6 +16,7 @@ struct OnboardingView: View {
     @StateObject var perms = PermissionsModel()
     @StateObject var mic = MicrophonePermission()
     @ViewState var flow: OnboardingFlow
+    @ViewState var editingCompatible = false
     @ViewState var keyDraft = KeychainDraft()
     @ViewState var apps: [String] = []
     @ViewState var guide: GuidePhase
@@ -56,6 +57,7 @@ struct OnboardingView: View {
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .ignoresSafeArea()
+        .sheet(isPresented: $editingCompatible) { CompatibleSettings(state: state) }
         .onAppear {
             perms.poll()
             mic.refresh()
@@ -304,13 +306,14 @@ struct OnboardingView: View {
 
     // MARK: - 2. Model
 
-    enum ModelKind { case chatgpt, openai, other, local, demo }
+    enum ModelKind { case chatgpt, openai, other, compatible, local, demo }
     static let otherProviders = ["OpenRouter", "Anthropic", "Gemini"]
 
     var kind: ModelKind {
         switch state.provider {
         case ChatGPTPlan.providerName: return .chatgpt
         case "OpenAI": return .openai
+        case CompatibleEndpoint.name: return .compatible
         case "Local": return .local
         case "Demo": return .demo
         default: return .other
@@ -326,7 +329,7 @@ struct OnboardingView: View {
         let model = provider == state.provider ? state.model : BrainLaunch.provider(named: provider).defaultModel
         let r = Disclosure.recipients(provider: provider, model: model, liveProvider: nil,
                                       openAIKey: state.keyIsSaved("OPENAI_API_KEY"),
-                                      localBaseURL: state.localBaseURL, voiceLocal: state.voiceStaysLocal)
+                                      localBaseURL: provider == CompatibleEndpoint.name ? state.compatibleURL : state.ollamaURL, voiceLocal: state.voiceStaysLocal)
         return r.isEmpty ? "Data stays on this Mac" : "Data goes to \(Disclosure.list(r))"
     }
 
@@ -359,7 +362,21 @@ struct OnboardingView: View {
             OBChoiceCard(icon: "desktopcomputer", title: "Fully local", line: "Ollama on this Mac. No key, no cloud.",
                          footnote: dataLine("Local"), selected: kind == .local) { pick("Local") }
         }
-        modelDetail.padding(.top, 14)
+        HStack {
+            Button {
+                keyDraft = KeychainDraft()
+                editingCompatible = true
+            } label: {
+                Label(kind == .compatible ? "编辑第三方模型" : "配置第三方模型", systemImage: "network")
+            }
+            .buttonStyle(.borderedProminent)
+            .obControl("配置第三方模型", hint: "OpenAI Compatible · Base URL, Model, API Key")
+            Text(kind == .compatible ? state.model : "OpenAI Compatible · Base URL / Model / API Key")
+                .font(.callout).foregroundStyle(OB.ink2).lineLimit(1).truncationMode(.middle)
+            Spacer()
+        }
+        .padding(.top, 10)
+        modelDetail.padding(.top, 10)
             // Look for a signed-in Codex CLI only when this page shows (runs `codex login status`).
             .onAppear { if state.chatgptSignIn == .unchecked && !isStatic { state.checkChatGPTPlan() } }
     }
@@ -380,6 +397,9 @@ struct OnboardingView: View {
                                selection: Binding(get: { state.provider }, set: { pick($0) }))
                 }
                 keyRow
+            case .compatible:
+                Label(dataLine(state.provider), systemImage: "checkmark.circle.fill")
+                    .font(.callout).foregroundStyle(OB.ink2)
             case .local:
                 Text("Install Ollama and pull the model once. Freefall never downloads it for you.")
                     .font(.callout).foregroundStyle(OB.ink2)
@@ -634,6 +654,7 @@ struct OnboardingView: View {
     }
 
     var voiceNote: String {
+        if state.voiceEngine == .custom { return "回复文本将发送至 " + state.voiceService.base }
         if state.voiceEngine == .system { return "Spoken on this Mac. Nothing leaves it." }
         return state.keyIsSaved("OPENAI_API_KEY")
             ? "Each reply's text goes to OpenAI." : "Needs an OpenAI key. Until then it speaks on this Mac."

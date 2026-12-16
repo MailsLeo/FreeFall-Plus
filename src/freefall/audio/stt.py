@@ -362,6 +362,10 @@ def voice_stays_local(config: Config) -> bool:
 def make_stt(spec: str, config: Config) -> STT:
     vendor, model = split_spec(spec)
     language = getattr(config, "stt_language", "")
+    if vendor == "voice-api":
+        from .online import OnlineTranscription
+
+        return OnlineTranscription(model, language)
     if vendor == "fake":
         return FakeSTT(model)
     if vendor == LOCAL_VENDOR:

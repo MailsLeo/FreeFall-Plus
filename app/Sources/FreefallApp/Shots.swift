@@ -91,7 +91,8 @@ enum Shots {
             x.waitedMs = waited
             return x
         }
-        var current = TaskRecord(id: "9", title: "Search for Jev", state: "active", started: now.addingTimeInterval(-6), mode: "background")
+        s.brainSession = "sample"
+        var current = TaskRecord(id: "9", run: "sample/9", title: "Search for Jev", state: "active", started: now.addingTimeInterval(-6), mode: "background")
         current.steps = [
             step("c1", "say \"search for Jev\"", "Heard \"search for Jev\"", .done, [120, 60, 520, 40, 80, 80]),
             step("c2", "click 712 116", "Clicked the search field", .done, [90, 40, 610, 60, 210, 130]),

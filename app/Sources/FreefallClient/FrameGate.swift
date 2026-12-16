@@ -13,6 +13,8 @@ import Foundation
 public struct FrameGate {
     public static let cols = 256, rows = 160
     public var threshold: Int
+    /// Locally retain the changed tiles. The wire still gets one enclosing box.
+    public private(set) var changedTiles: [[Int]]?
     public private(set) var last: [UInt8]?
 
     public init(threshold: Int = 6) { self.threshold = threshold }
@@ -36,13 +38,17 @@ public struct FrameGate {
     /// Feed a grid; returns nil when unchanged, else the changed rect
     /// `[x, y, w, h]` in a `width` x `height` frame.
     public mutating func feed(_ grid: [UInt8], width: Int, height: Int) -> [Int]? {
+        changedTiles = nil
         guard let prev = last, prev.count == grid.count else {
             last = grid
             return [0, 0, width, height]
         }
         var minC = Int.max, minR = Int.max, maxC = -1, maxR = -1
+        let side = 8, across = Self.cols / 8
+        var touched = [Bool](repeating: false, count: across * (Self.rows / side))
         for i in 0..<grid.count where abs(Int(grid[i]) - Int(prev[i])) > threshold {
             let r = i / Self.cols, c = i % Self.cols
+            if r < Self.rows { touched[(r / side) * across + c / side] = true }
             minC = min(minC, c); maxC = max(maxC, c); minR = min(minR, r); maxR = max(maxR, r)
         }
         guard maxC >= 0 else { return nil }
@@ -50,9 +56,17 @@ public struct FrameGate {
         // updates can accumulate instead of disappearing into heartbeats.
         last = grid
         let cw = Double(width) / Double(Self.cols), rh = Double(height) / Double(Self.rows)
+        if grid.count == Self.cols * Self.rows {
+            changedTiles = touched.indices.compactMap { index in
+                guard touched[index] else { return nil }
+                let c = index % across * side, r = index / across * side
+                let x = Int(Double(c) * cw), y = Int(Double(r) * rh)
+                return [x, y, Int(ceil(Double(c + side) * cw)) - x, Int(ceil(Double(r + side) * rh)) - y]
+            }
+        }
         let x = Int(Double(minC) * cw), y = Int(Double(minR) * rh)
         return [x, y, Int(Double(maxC + 1) * cw) - x, Int(Double(maxR + 1) * rh) - y]
     }
 
-    public mutating func reset() { last = nil }
+    public mutating func reset() { last = nil; changedTiles = nil }
 }

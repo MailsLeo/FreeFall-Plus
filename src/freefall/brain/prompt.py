@@ -110,7 +110,8 @@ SYSTEM_PROMPT = _platform_prompt()
 # every mode. The terminal runner has no such command and keeps Spotlight.
 _MAC_SPOTLIGHT_LINE = """- Prefer keyboard shortcuts: cmd+space opens Spotlight, cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+tab switches apps."""
 _MAC_OPEN_LINES = """- To open an app or a folder, or to switch to an app, write open "Name" (open "Safari", open "TextEdit", open "Downloads"). Never use Spotlight (cmd+space) or cmd+tab for that: system-wide shortcuts do not reach the app you are working in.
-- Prefer keyboard shortcuts inside an app: cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+n a new window or document."""
+- Prefer keyboard shortcuts inside an app: cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+n a new window or document.
+- Use the application's final action when the goal requires it. If the correct text is already present, do not retype it. Type directly into an empty field without selecting all. Preserve existing drafts."""
 OPEN_COMMAND_LINE = (
     'open "Name"               (open an app or folder, or switch to an app: open "Safari")\n'
     "copy X Y W H              (copy that part of the screenshot to the clipboard as a picture; paste it with press cmd+v)\n"
@@ -119,10 +120,17 @@ OPEN_COMMAND_LINE = (
 # Background mode acts inside one app at a time without the user's focus or
 # pointer. Said every turn, because a model's habit is Spotlight first.
 BACKGROUND_HINT = (
-    "Mode: background. You act inside app windows while the user keeps their own pointer and keyboard focus. "
+    "Mode: background. Input targets app windows without moving the user's pointer. "
     "Keys go to the app you last opened or clicked in, so system-wide shortcuts (Spotlight, the app switcher, "
-    'Mission Control) do nothing: open or switch apps with open "Name", and click inside a window before '
-    "typing or pressing keys there."
+    'Mission Control) do nothing. Use open "Name" once with the app name only. Explicitly requested apps may '
+    "come forward. Other launches may stay in the background. The client may switch to an isolated view of that app. "
+    "When it does, use the new view and finish every remaining step. Never hunt for it by opening unrelated "
+    "apps, changing Spaces, hiding or minimizing windows. Do not reopen it to bring it forward. Use its keyboard "
+    "shortcuts directly after opening it. Only click a control you can see. Verify the requested result "
+    "before finishing, including any steps after opening the app. For a requested operation, use the appropriate "
+    "key or visible button to complete it and check for the result. Do not assume Return always submits. "
+    "If the screen still shows an unsent draft, finish the requested action without duplicating the input. "
+    "Never approve a permission prompt or a risky action on the user's behalf."
 )
 
 GRID_NOTE = "coordinates are on a 0-1000 grid over the attached screenshot: 0 0 is top-left, 1000 1000 bottom-right"

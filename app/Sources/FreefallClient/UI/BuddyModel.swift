@@ -60,7 +60,7 @@ public final class BuddyModel: ObservableObject {
         public var hoverStart: Double?
         public func remaining(at time: Double) -> Double {
             let paused = pausedFor + (hoverStart.map { time - $0 } ?? 0)
-            return max(0, total - (time - start - paused))
+            return max(0, min(60 - (time - start), total - (time - start - paused)))
         }
     }
 
@@ -162,11 +162,12 @@ public final class BuddyModel: ObservableObject {
         Announcer.shared.announce("Freefall wants to \(summary.lowercased()) in \(Int(countdown)) seconds", high: true)
     }
 
-    public func answerConfirm(_ approved: Bool) {
-        guard let c = confirm else { return }
+    public func answerConfirm(_ approved: Bool, id: String? = nil) {
+        guard let c = confirm, id == nil || c.id == id else { return }
+        let accepted = approved && c.remaining(at: Self.now) > 0 && Self.now - c.start < 60
         confirm = nil
-        onConfirm?(c.id, approved)
-        set(state: approved ? .working : .idle)
+        onConfirm?(c.id, accepted)
+        set(state: accepted ? .working : .idle)
     }
 
     public func hoverConfirm(_ inside: Bool) {
@@ -304,7 +305,7 @@ public final class BuddyModel: ObservableObject {
         }
         if let r = stateReset, t > r { stateReset = nil; set(state: .idle, text: "") }
         if let b = bubble, b.expired(at: t) { bubble = nil }
-        if let c = confirm, c.remaining(at: t) <= 0 { answerConfirm(false) }  // time-out means no
+        if let c = confirm, c.remaining(at: t) <= 0 || t - c.start >= 60 { answerConfirm(false) }  // time-out means no
         if ink.contains(where: { $0.until < t }) { ink.removeAll { $0.until < t } }
         if let h = holdUntil, t >= h { holdUntil = nil; velocity = .zero }
         if let r = ripple, t - r.time > 0.6 { ripple = nil }

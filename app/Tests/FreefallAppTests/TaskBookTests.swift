@@ -55,3 +55,15 @@ private func step(_ id: String, _ line: String) -> Step {
     let tasks = try JSONDecoder().decode([TaskRecord].self, from: Data(json.utf8))
     #expect(tasks.count == 1 && tasks[0].id == "2" && tasks[0].run == nil && tasks[0].steps.count == 1)
 }
+
+@Test func timeoutDescribesOnlyTheLastAcknowledgedAction() {
+    var t = TaskRecord(id: "test", title: "test", state: "stopped", started: Date(), mode: "background",
+                       notes: ["Task exceeded its time limit"],
+                       steps: [step("a", "press return"), step("b", "clear"), step("c", "wait 4000")])
+    #expect(t.timeoutStatus == "已按回车，等待结果超时")
+    #expect(!t.landed)
+    t.steps[0].ok = false
+    #expect(t.timeoutStatus == "任务超时，结果未核实")
+    t.notes = ["stopped"]
+    #expect(t.timeoutStatus == nil)
+}

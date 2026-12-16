@@ -117,7 +117,7 @@ struct SpeechRecognitionSection: View {
     var body: some View {
         Section(header: FormHeader("Speech recognition")) {
             Picker("Understand speech with", selection: $state.speechModel) {
-                Text("Cloud").tag("")
+                Text(state.voiceLocal ? "Whisper server" : (state.voiceService.recognize ? "在线语音" : "Cloud")).tag("")
                 ForEach(LocalSpeechModel.all.filter { models.state($0.id) == .ready || $0.id == state.speechModel }) {
                     Text($0.name + " (on this Mac)").tag($0.id)
                 }
@@ -170,7 +170,9 @@ struct SpeechRecognitionSection: View {
     }
 
     var note: String {
-        state.speechModel.isEmpty
+        if state.voiceLocal && state.speechModel.isEmpty { return "使用本机 Whisper 服务。" }
+        if let service = state.onlineInput { return "按键说话和 Live 的录音将发送至 " + service.base + "，识别出的文字交给主模型。" }
+        return state.speechModel.isEmpty
             ? "Your voice goes to a cloud service. Download a model below (from Hugging Face) to transcribe on this Mac instead, with no key."
             : "Used for the talk keys. Your voice stays on this Mac; the text of what you say still goes to your model. Live mode stays off while a model here is in use, because it streams your voice to its model."
     }

@@ -71,6 +71,7 @@ def _key_vendor(spec: str) -> str | None:
         "lmstudio",
         "vllm",
         "openai-compatible",
+        "voice-api",  # Optional key is scoped to the voice URL by the Mac app.
         "whisper-local",
         "chatgpt",
         "codex",

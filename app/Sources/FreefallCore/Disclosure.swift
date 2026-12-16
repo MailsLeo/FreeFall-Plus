@@ -63,8 +63,7 @@ public enum Disclosure {
                                   localBaseURL: String? = nil, voiceLocal: Bool = false) -> [String] {
         var out: [String] = []
         func add(_ name: String?) { if let name, !out.contains(name) { out.append(name) } }
-        add(plannerName(provider: provider, model: model))
-        if BrainLaunch.provider(named: provider).vendor == "ollama" { add(localServer(baseURL: localBaseURL)) }
+        add(notesRecipient(provider: provider, model: model, localBaseURL: localBaseURL))
         if !voiceLocal, let live = liveProvider, let vendor = live.split(separator: ":").first {
             add(company(vendor: String(vendor)))
         }
@@ -123,12 +122,12 @@ public enum Disclosure {
     /// With memory on (the default) it also says what memory sends.
     public static func firstRun(recipients: [String], voiceLocal: Bool = false, memoryOn: Bool = false) -> String {
         guard !recipients.isEmpty else {
-            let base = "Freefall reads your screen, your voice and the text of the app you are using on this Mac only, while it is running."
+            let base = "Freefall reads your screen, your voice and the text of the app you are using on this Mac only. Screen capture starts on request and stops when the task ends."
             return memoryOn ? base + " " + memoryLocal : base
         }
         let base = voiceLocal
-            ? "Freefall sends your screen and the text of the app you are using to \(list(recipients)), while it is running. Your voice stays on this Mac."
-            : "Freefall sends your screen, your voice and the text of the app you are using to \(list(recipients)), while it is running."
+            ? "Freefall sends your screen and the text of the app you are using to \(list(recipients)). Screen capture starts on request and stops when the task ends. Your voice stays on this Mac."
+            : "Freefall sends your screen, your voice and the text of the app you are using to \(list(recipients)). Screen capture starts on request and stops when the task ends."
         return memoryOn ? base + " " + memorySent : base
     }
 
@@ -138,6 +137,7 @@ public enum Disclosure {
     /// named as in `recipients`; for the Local model, its server when that is
     /// not on this Mac. nil: they stay on this Mac.
     public static func notesRecipient(provider: String, model: String?, localBaseURL: String?) -> String? {
+        if provider == CompatibleEndpoint.name { return CompatibleEndpoint(localBaseURL ?? "")?.recipient }
         if BrainLaunch.provider(named: provider).vendor == "ollama" { return localServer(baseURL: localBaseURL) }
         return plannerName(provider: provider, model: model)
     }

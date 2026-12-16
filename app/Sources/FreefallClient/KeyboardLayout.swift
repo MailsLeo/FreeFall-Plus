@@ -120,8 +120,12 @@ public final class KeyboardLayout {
         // For non-Latin layouts (e.g. Cyrillic/Kazakh), merge ASCII-capable
         // fallback keys so Latin shortcuts like `cmd+c` / `cmd+l` still resolve.
         if let ascii = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue() {
-            for (k, v) in Self.table(for: ascii, kbdType: kbdType) where next[k] == nil {
-                next[k] = v
+            for (k, v) in Self.table(for: ascii, kbdType: kbdType) {
+                // Pinyin maps the main period key to 。 and exposes ASCII
+                // "." only on the number pad. Preserve a main-key shortcut.
+                if next[k] == nil || (k == "." && next[k]?.code == 65 && v.code <= 50) {
+                    next[k] = v
+                }
             }
         }
 

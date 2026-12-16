@@ -239,6 +239,7 @@ class LiveAgent:
         speak: bool = False,
     ):
         self.s = session
+        self.scoped_capture = getattr(session, "scoped_capture", False) is True
         self.backend = backend
         self.resolver = resolver
         self.decider = decider
@@ -265,6 +266,8 @@ class LiveAgent:
         self.last_act_t: float | None = None
         self.agent_text = ""
         self.user_text = ""
+        self.capture_timeout = None
+        self.previous_image = None
         self.closed = False
 
     # ---------------------------------------------------------------- lifecycle
@@ -279,6 +282,7 @@ class LiveAgent:
 
     async def close(self) -> None:
         self.closed = True
+        self.cancel_capture_timer()
         self.cancel_tools()
         # A provider disconnect initiates shutdown from the event loop task itself.
         others = [t for t in self.loops if t is not asyncio.current_task()]
@@ -320,37 +324,45 @@ class LiveAgent:
         """Change-gated frames at <= the backend's fps (paced by activity);
         crops of small changes for backends that bill each image separately."""
         ring = self.s.ring
-        last_seq, last_sent, prev = 0, -1e9, None
+        last_seq, last_sent = 0, -1e9
         while True:
             f = await ring.wait_for(lambda f, after=last_seq: f.seq > after, timeout=5)
+            if self.scoped_capture and "live" not in self.s.capture_owners:
+                if f is not None:
+                    last_seq = f.seq
+                continue
             if f is None:
                 f = ring.newest()
                 idle = getattr(self.backend, "idle_s", 0.0)
-                if f is not None and prev is not None and idle > self.keepalive_s:
+                if f is not None and self.previous_image is not None and idle > self.keepalive_s:
                     await self.backend.send_frame(f)  # keeps the 120 s idle timer away
                 continue
             # Wait out the gap, but wake early when the user starts talking.
             while (wait := self.frame_gap() - (time.monotonic() - last_sent)) > 0:
                 await asyncio.sleep(min(wait, 0.1))
             f = ring.newest()
+            if f is None or (self.scoped_capture and "live" not in self.s.capture_owners):
+                self.previous_image = None
+                continue
             last_seq = f.seq
             try:
                 with Image.open(BytesIO(f.jpeg)) as im:
                     img = im.convert("RGB")
             except Exception:
                 continue
-            frac, box = diff_box(prev, img)
+            frac, box = diff_box(self.previous_image, img)
             if box is None:
                 self.metrics.frames_skipped += 1
                 continue
             send, note = f, ""
-            if self.backend.prefers_crops and prev is not None and frac < self.crop_below:
+            if self.backend.prefers_crops and self.previous_image is not None and frac < self.crop_below:
                 send, note = self._crop(f, img, box)
                 self.metrics.crops_sent += 1
             if await self.backend.send_frame(send, note):
                 self.metrics.frames_sent += 1
                 last_sent = time.monotonic()
-                prev = img
+                if not self.scoped_capture or "live" in self.s.capture_owners:
+                    self.previous_image = img
 
     def _crop(self, f: Frame, img: Image.Image, box) -> tuple[Frame, str]:
         x0, y0, x1, y1 = box
@@ -377,8 +389,32 @@ class LiveAgent:
                     await self.s.live_stop(disconnected=True)
                 return
 
+    def cancel_capture_timer(self):
+        if self.capture_timeout is not None:
+            self.capture_timeout.cancel()
+            self.capture_timeout = None
+        self.previous_image = None
+
     async def _on_event(self, ev: LiveEvent) -> None:
         s = self.s
+        if ev.kind == "transcript_in":
+            self.user_text = self.user_text + ev.text if not ev.final else ev.text
+        if self.scoped_capture and s.live is self:
+            if ev.kind in ("interrupted", "turn_complete", "error", "closed"):
+                self.user_text = ""
+                await s.end_capture("live")
+            # Some providers do not mark the final transcript. A tool call
+            # following actual user speech also marks a completed request.
+            ready = (
+                (ev.kind == "transcript_in" and ev.final)
+                or (ev.kind == "activity" and not ev.active)
+                or ev.kind == "tool_call"
+            )
+            if ready and self.user_text.strip() and "live" not in s.capture_owners:
+                self.capture_timeout = asyncio.get_running_loop().call_later(
+                    s.cfg.max_seconds, lambda: asyncio.create_task(s.end_capture("live"))
+                )
+                await s.begin_capture("live")
         if ev.kind == "tool_call":
             t = asyncio.create_task(self._tool(ev))
             self.tasks.add(t)
@@ -401,7 +437,6 @@ class LiveAgent:
                     self._cancelled_calls.add(cid_str)
                     task.cancel()
         elif ev.kind == "transcript_in":
-            self.user_text = (self.user_text + ev.text) if not ev.final else ev.text
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
             await s.emit("live.transcript", role="user", text=self.user_text[-400:], final=ev.final)
         elif ev.kind == "transcript_out":
@@ -442,6 +477,12 @@ class LiveAgent:
             "draw": self.tool_draw,
         }.get(ev.name)
         try:
+            if self.scoped_capture and ev.name != "say":
+                scope = self.capture_timeout
+                if scope is None or not await self.s.ring.wait_first(timeout=30):
+                    raise ValueError("no active screen request")
+                if scope is not self.capture_timeout:
+                    raise ValueError("screen request ended")
             result = await handler(**ev.args) if handler else {"ok": False, "error": f"unknown tool {ev.name}"}
         except asyncio.CancelledError:
             if ev.call_id in self._cancelled_calls:

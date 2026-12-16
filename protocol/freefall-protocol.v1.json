@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible"],
+  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "task.verify", "capture.on_request"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "bad_command", "draw_limit", "draw_secure_field", "draw_paused"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay"],
   "x-draw": {
@@ -71,12 +71,12 @@
       "additionalProperties": false,
       "properties": {
         "type": {"enum": [
-          "session.create", "input.text.append", "input.audio.end", "computer.command.results", "computer.input.nack",
+          "session.create", "input.text.append", "input.audio.end", "input.local.transcribe", "input.online.transcribe", "input.online.cancel", "computer.command.results", "computer.input.nack",
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
-          "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event",
-          "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
+          "capture.ready", "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event",
+          "session.created", "capture.request", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
-          "live.state", "live.transcript", "live.activity", "ax.query"
+          "live.state", "live.transcript", "live.activity", "local.transcript", "online.transcript", "ax.query"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -86,6 +86,10 @@
       "allOf": [
         {"if": {"properties": {"type": {"const": "session.create"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/SessionCreate"}}}},
         {"if": {"properties": {"type": {"const": "input.text.append"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/InputTextAppend"}}}},
+        {"if": {"properties": {"type": {"const": "input.local.transcribe"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/LocalTranscribe"}}}},
+        {"if": {"properties": {"type": {"const": "input.online.transcribe"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/OnlineTranscribe"}}}},
+        {"if": {"properties": {"type": {"const": "input.online.cancel"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/OnlineCancel"}}}},
+        {"if": {"properties": {"type": {"enum": ["local.transcript", "online.transcript"]}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LocalTranscript"}}}},
         {"if": {"properties": {"type": {"const": "input.audio.end"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
         {"if": {"properties": {"type": {"const": "computer.command.results"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/CommandResults"}}}},
         {"if": {"properties": {"type": {"const": "computer.input.nack"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/InputNack"}}}},
@@ -93,6 +97,7 @@
         {"if": {"properties": {"type": {"const": "confirm.reply"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ConfirmReply"}}}},
         {"if": {"properties": {"type": {"const": "client.state"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ClientState"}}}},
         {"if": {"properties": {"type": {"const": "media.frame.meta"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/FrameMeta"}}}},
+        {"if": {"properties": {"type": {"const": "capture.ready"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/CaptureReady"}}}},
         {"if": {"properties": {"type": {"const": "live.start"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/LiveStart"}}}},
         {"if": {"properties": {"type": {"const": "live.stop"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
         {"if": {"properties": {"type": {"const": "ax.result"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/AXResult"}}}},
@@ -101,6 +106,7 @@
         {"if": {"properties": {"type": {"const": "answer.insert"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/AnswerInsert"}}}},
         {"if": {"properties": {"type": {"const": "draw.event"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/DrawEvent"}}}},
         {"if": {"properties": {"type": {"const": "session.created"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/SessionCreated"}}}},
+        {"if": {"properties": {"type": {"const": "capture.request"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/CaptureRequest"}}}},
         {"if": {"properties": {"type": {"const": "computer.label.updated"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LabelUpdated"}}}},
         {"if": {"properties": {"type": {"const": "computer.commands"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Commands"}}}},
         {"if": {"properties": {"type": {"enum": ["computer.safety.started", "computer.safety.finished"]}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/SafetyEvent"}}}},
@@ -173,6 +179,32 @@
         "replay": {"type": "boolean", "description": "true: a History replay. The title may be model text, so the task starts with origin model and is never remembered. Absent or false: typed by the user."}
       },
       "examples": [{"text": "show me a dry run"}, {"text": "show me a dry run", "replay": true}]
+    },
+    "LocalTranscribe": {
+      "x-events": ["input.local.transcribe"], "x-direction": "client-to-brain",
+      "description": "Local-only transcription without starting a task. Base64 mono PCM16LE at 24 kHz, at most 25 seconds.",
+      "type": "object", "additionalProperties": false, "required": ["token", "pcm"],
+      "properties": {"token": {"type": "string", "minLength": 1, "maxLength": 64}, "pcm": {"type": "string", "minLength": 1, "maxLength": 1600000}},
+      "examples": [{"token": "abc", "pcm": "AAA="}]
+    },
+    "OnlineTranscribe": {
+      "x-events": ["input.online.transcribe"], "x-direction": "client-to-brain",
+      "description": "Transcribe a single completed PCM16LE 24 kHz phrase at the configured voice-api endpoint after confirmation. The server verifies the base and spec and never starts a task.",
+      "type": "object", "additionalProperties": false, "required": ["token", "pcm", "base", "spec"],
+      "properties": {"token": {"type": "string", "minLength": 1, "maxLength": 64}, "pcm": {"type": "string", "minLength": 1, "maxLength": 1600000}, "base": {"type": "string"}, "spec": {"type": "string"}},
+      "examples": [{"token": "abc", "pcm": "AAA=", "base": "https://voice.invalid", "spec": "responses:test"}]
+    },
+    "OnlineCancel": {
+      "x-events": ["input.online.cancel"], "x-direction": "client-to-brain",
+      "type": "object", "additionalProperties": false, "required": ["token"],
+      "properties": {"token": {"type": "string", "minLength": 1, "maxLength": 64}},
+      "examples": [{"token": "abc"}]
+    },
+    "LocalTranscript": {
+      "x-events": ["local.transcript", "online.transcript"], "x-direction": "brain-to-client", "x-swift": "LocalTranscript",
+      "type": "object", "additionalProperties": false, "required": ["token", "text", "status"],
+      "properties": {"token": {"type": "string"}, "text": {"type": "string"}, "status": {"type": "string", "enum": ["ok", "busy", "failed", "unavailable", "auth", "limit", "network", "format"]}},
+      "examples": [{"token": "abc", "text": "", "status": "ok"}]
     },
     "MemorySet": {
       "x-events": ["memory.set"], "x-direction": "client-to-brain",
@@ -269,6 +301,18 @@
         "windows": {"type": "integer", "minimum": 0}
       },
       "examples": [{"seq": 17, "width": 1280, "height": 800, "display": 1, "scale": 2, "changed_rect": []}]
+    },
+    "CaptureReady": {
+      "x-events": ["capture.ready"], "x-direction": "client-to-brain", "x-swift": "CaptureReady",
+      "type": "object", "additionalProperties": false, "required": ["capture_id"],
+      "properties": {"capture_id": {"type": "string", "minLength": 1}},
+      "examples": [{"capture_id": "scope1"}]
+    },
+    "CaptureRequest": {
+      "x-events": ["capture.request"], "x-direction": "brain-to-client", "x-swift": "CaptureRequest",
+      "type": "object", "additionalProperties": false, "required": ["capture_id", "active"],
+      "properties": {"capture_id": {"type": "string", "minLength": 1}, "active": {"type": "boolean"}},
+      "examples": [{"capture_id": "scope1", "active": true}]
     },
     "LiveStart": {
       "x-events": ["live.start"], "x-direction": "client-to-brain", "x-swift": "LiveStart",
@@ -370,6 +414,9 @@
                    "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "display": {"$ref": "#/$defs/DisplayId"}}},
         "element": {"type": "object", "required": ["table", "n"], "additionalProperties": false,
                     "properties": {"table": {"type": "string"}, "n": {"type": "integer", "minimum": 1}}},
+        "chrome_search": {"type": "string", "description": "One-use proof returned by the macOS client after verified Chrome address entry. A bound Return must recheck the field and text or fail without sending input."},
+        "query_return": {"type": "string", "description": "One-use proof of a verified editable field. Recheck the process, field and exact text before Return."},
+        "calculator_equals": {"type": "string", "description": "One-use proof from the preceding digit in system Calculator. Only press = in that same process."},
         "ax_only": {"description": "Only with an element line that took the safety gate's fast path: act through AX only. If the element refuses AX focus, refuse the line with `ax_focus_failed` instead of clicking or typing at its centre; the brain checks it the normal way and sends it again without this flag.",
                     "type": "boolean"},
         "image": {"description": "Only with a `copy X Y W H` line: that region of frame `frame_seq`, cut by the brain, for the client to put on the clipboard.",
@@ -476,7 +523,9 @@
       "x-events": ["ax.query"], "x-direction": "brain-to-client", "x-swift": "AXQuery",
       "description": "Only sent to clients whose session.create capabilities include ax.query. The answer holds only the bound target app's elements, or the frontmost app's in a session without a target.",
       "type": "object", "required": ["query_id"], "additionalProperties": false,
-      "properties": {"query_id": {"type": "string"}, "app": {"type": ["string", "null"]}},
+      "properties": {"query_id": {"type": "string"}, "app": {"type": ["string", "null"]},
+        "action_target": {"type": "array", "items": {"type": "integer"}, "maxItems": 2,
+          "description": "task.verify clients only. Read just the executor's focused control ([]) or click target ([x,y]) and dialog with no field value. Private mode stays bound to the shared app."}},
       "examples": [{"query_id": "ax_1"}]
     }
   }

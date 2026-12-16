@@ -48,7 +48,17 @@ public enum AXSearch {
         var out: [(AXNode, AXElementInfo)] = []
         // Each node with the nearest named ancestor and the dialog text it
         // inherits (ElementContext), for the brain's safety gate.
-        var stack = root.allWindows.map { ($0, "", "") }
+        let windows: [AXNode]
+        if a.bundleIdentifier == "com.google.Chrome" {
+            // Ask Chromium for web controls as well as the toolbar.
+            if root.attr("AXEnhancedUserInterface") as? Bool != true {
+                root.set("AXEnhancedUserInterface", kCFBooleanTrue)
+            }
+            windows = root.chromeWindow.map { [$0] } ?? []
+        } else {
+            windows = root.allWindows
+        }
+        var stack = windows.map { ($0, "", "") }
         var seen = 0
         while let (n, ancestor, dialog) = stack.popLast(), seen < maxNodes, out.count < limit {
             seen += 1
@@ -110,6 +120,10 @@ public enum AXSearch {
         let root = AXNode.application(pid: a.processIdentifier)
         AXUIElementSetMessagingTimeout(root.element, 0.1)
         guard let f = root.focused else { return nil }
+        return actionContext(f)
+    }
+
+    static func actionContext(_ f: AXNode) -> (role: String, title: String, context: String) {
         let role = isSecure(role: f.role, subrole: f.subrole) ? "AXSecureTextField" : f.role
         var title = ElementContext.name(title: f.title, label: f.label, placeholder: f.string("AXPlaceholderValue") ?? "",
                                         help: f.string(kAXHelpAttribute) ?? "")

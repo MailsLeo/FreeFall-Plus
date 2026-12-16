@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import FreefallCore
 
 /// Spoken replies: every `say` line is spoken as it arrives.
 ///
@@ -21,9 +22,11 @@ public struct SpeechSettings: Equatable, Sendable {
     public enum Engine: String, CaseIterable, Sendable {
         case system  // on-device, default
         case openai  // cloud, optional
+        case custom
     }
 
     /// Spoken replies are opt-in: off unless the user turned them on.
+    public var custom: VoiceService?
     public var enabled = false
     public var engine: Engine = .system
     /// On-device: an AVSpeechSynthesisVoice identifier (nil = the system
@@ -48,6 +51,10 @@ public enum Speech {
     public static func make(_ s: SpeechSettings, openAIKey: () -> String?) -> SpeechEngine? {
         guard s.enabled else { return nil }
         let local = SystemSpeech(voice: s.engine == .system ? s.voice : nil, rate: s.rate)
+        if s.engine == .custom, let service = s.custom, service.endpoint?.base == service.base,
+           let key = openAIKey() {
+            return OpenAISpeech(key: key, voice: service.voice, rate: s.rate, fallback: local, custom: service)
+        }
         if s.engine == .openai, let key = openAIKey()?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
             let voice = s.voice.flatMap { SpeechSettings.cloudVoices.contains($0) ? $0 : nil } ?? "alloy"
             return OpenAISpeech(key: key, voice: voice, rate: s.rate, fallback: local)
@@ -116,6 +123,7 @@ public final class OpenAISpeech: SpeechEngine {
     /// Bytes of the response body as they arrive; throws on a non-2xx status.
     public typealias Fetch = (URLRequest) -> AsyncThrowingStream<Data, Error>
 
+    let custom: VoiceService?
     let key: String
     let voice: String
     let speed: Double
@@ -131,7 +139,8 @@ public final class OpenAISpeech: SpeechEngine {
     private var generation = 0
 
     public init(key: String, voice: String = "alloy", rate: Double = 0.5, sink: PCMSink = VoicePlayer(),
-                fallback: SpeechEngine? = nil, fetch: @escaping Fetch = OpenAISpeech.urlSessionFetch) {
+                fallback: SpeechEngine? = nil, custom: VoiceService? = nil, fetch: @escaping Fetch = OpenAISpeech.urlSessionFetch) {
+        self.custom = custom
         self.key = key
         self.voice = voice
         // 0.5 -> 1x; 0 -> 0.5x; 1 -> 2x (the API takes 0.25...4).
@@ -143,11 +152,14 @@ public final class OpenAISpeech: SpeechEngine {
 
     public func request(for text: String) -> URLRequest {
         var r = URLRequest(url: Self.endpoint)
+        if let custom { r.url = URL(string: custom.address(custom.output.path)) }
         r.httpMethod = "POST"
         r.timeoutInterval = 20
-        r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        if !key.isEmpty { r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = ["model": Self.model, "input": text, "voice": voice, "response_format": "pcm",
+        let body: [String: Any] = custom?.output == .tts ?
+            ["text": text, "voice_id": voice, "format": "pcm"] :
+            ["model": custom?.ttsModel ?? Self.model, "input": text, "voice": voice, "response_format": "pcm",
                                    "speed": (speed * 100).rounded() / 100]
         r.httpBody = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         return r
@@ -230,20 +242,30 @@ public final class OpenAISpeech: SpeechEngine {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let (bytes, response) = try await URLSession.shared.bytes(for: request)
+                    let session = CompatibleProbe.session()
+                    defer { session.invalidateAndCancel() }
+                    let (bytes, response) = try await session.bytes(for: request)
                     if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                         throw FetchError.status(http.statusCode)
                     }
+                    guard ["audio/pcm", "audio/raw", "audio/x-pcm", "audio/l16", "application/octet-stream"].contains(response.mimeType ?? "")
+                    else { throw URLError(.cannotDecodeContentData) }
                     var buf = Data()
+                    var total = 0
                     buf.reserveCapacity(chunkBytes)
                     for try await b in bytes {
                         buf.append(b)
+                        total += 1
+                        if total == 16 && (buf.starts(with: "RIFF".utf8) || buf.starts(with: "ID3".utf8)) {
+                            throw URLError(.cannotDecodeContentData)
+                        }
                         if buf.count >= chunkBytes {
                             continuation.yield(buf)
                             buf = Data()
                             buf.reserveCapacity(chunkBytes)
                         }
                     }
+                    guard total >= 480, total.isMultiple(of: 2) else { throw URLError(.cannotDecodeContentData) }
                     if !buf.isEmpty { continuation.yield(buf) }
                     continuation.finish()
                 } catch {

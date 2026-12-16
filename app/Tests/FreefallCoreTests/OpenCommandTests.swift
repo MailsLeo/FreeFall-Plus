@@ -42,6 +42,25 @@ import Testing
         #expect(resolve("Notes") == .app(path: "/System/Applications/Notes.app"))  // never Notes.txt
     }
 
+    @Test func exactFilenamesBeatDeclaredNamesAndAmbiguousAliasesAreNotGuessed() {
+        func match(_ name: String) -> OpenTarget? {
+            OpenTarget.resolve(name, home: home, isFolder: { folders.contains($0) }, list: { apps[$0] ?? [] },
+                               names: { path in
+                switch path {
+                case "/Applications/Safari.app": return ["Browser", "Notes", "Shared", "浏览器"]
+                case "/System/Applications/Notes.app": return ["Shared"]
+                default: return []
+                }
+            })
+        }
+        #expect(match("BROWSER.app") == .app(path: "/Applications/Safari.app"))
+        #expect(match("浏览器") == .app(path: "/Applications/Safari.app"))
+        #expect(match("Notes") == .app(path: "/System/Applications/Notes.app"))
+        #expect(match("Shared") == nil)
+        #expect(match("Browse") == nil)
+        #expect(match("../Browser") == nil)
+    }
+
     @Test func refusesFilesMissingThingsAndTraversal() {
         #expect(resolve("Nonexistent") == nil)
         #expect(resolve("") == nil)

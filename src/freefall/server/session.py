@@ -1,15 +1,17 @@
 """One app, one task store and at most one acting turn at a time."""
 
 import asyncio
+import base64
 import json
 import math
+import os
 import struct
 import sys
 import time
 import unicodedata
 import uuid
 from collections import deque
-from contextlib import AsyncExitStack, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import asdict
 from io import BytesIO
 
@@ -17,7 +19,7 @@ from PIL import Image
 
 from .. import draw, instant
 from ..app_notes import AppNotes
-from ..audio.local_speech import LocalSpeechError
+from ..audio.local_speech import LocalSpeechError, LocalTranscription, is_local
 from ..audio.stt import AudioTooLong, MissingSTTKey, make_stt, voice_stays_local
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
 from ..brain import BrainConfig
@@ -189,9 +191,14 @@ class Session:
         self.focus_moved_serial = 0
         self.held = set()
         self.status = "Listening"
+        self.status_detail = None
         self.fresh_after = None
         self.capture = None
         self.transcription = None
+        self.online_transcription = None
+        self.online_token = None
+        self.local_transcription = None
+        self.local_interrupted = False
         self.display = 0
         self.live = None
         # Set from session.create: the app the client aims input at, if any.
@@ -208,6 +215,9 @@ class Session:
         self.app_notes = getattr(cfg, "app_notes", True)  # per-app notes in the prompt
         self.last_error = None
         self.capabilities = set()
+        self.capture_id = None
+        self.capture_ready = False
+        self.capture_owners = set()
         # (t, verb, line) per acknowledged mutating command, newest ACTION_TIMES_KEPT
         # only: the lines hold typed text, and benches read just their own run.
         self.acted: deque[tuple] = deque(maxlen=ACTION_TIMES_KEPT)
@@ -269,12 +279,12 @@ class Session:
             self.media_seq += 1
             await self.ws.send(HEADER.pack(kind, self.clock.now(), self.media_seq) + payload)
 
-    async def label(self, value):
+    async def label(self, value, *, detail=None):
         if value in ("Paused", "Listening"):
             self.held.clear()
-        if value != self.status:
-            self.status = value
-            await self.emit("computer.label.updated", label=value)
+        if value != self.status or detail != self.status_detail:
+            self.status, self.status_detail = value, detail
+            await self.emit("computer.label.updated", label=value, **({"detail": detail} if detail else {}))
 
     async def request(self, key, kind, timeout, **data):
         future = self.pending[key] = asyncio.get_running_loop().create_future()
@@ -350,6 +360,53 @@ class Session:
         )
         await self.emit("computer.label.updated", label=self.status)
 
+    @property
+    def scoped_capture(self):
+        return not self.local and "capture.on_request" in self.capabilities
+
+    def forget_screen(self):
+        self.ring.clear()
+        self.elements.clear()
+        self.ax_windows = []
+        self.ax_frame = None
+        for key in ("ax_focus", "frontmost_app", "pointer"):
+            self.state.pop(key, None)
+        self.state_t = 0.0
+
+    async def begin_capture(self, owner):
+        if not self.scoped_capture or owner in self.capture_owners:
+            return
+        self.capture_owners.add(owner)
+        if len(self.capture_owners) == 1:
+            self.forget_screen()
+            self.capture_id = uuid.uuid4().hex
+            self.capture_ready = False
+            await self.emit("capture.request", capture_id=self.capture_id, active=True)
+
+    async def end_capture(self, owner):
+        if owner not in self.capture_owners:
+            return
+        self.capture_owners.remove(owner)
+        if owner == "live" and self.live is not None:
+            self.live.cancel_capture_timer()
+            self.live.user_text = ""
+        if not self.capture_owners:
+            key, self.capture_id = self.capture_id, None
+            self.capture_ready = False
+            self.forget_screen()
+            await self.emit("capture.request", capture_id=key, active=False)
+
+    @asynccontextmanager
+    async def screen_request(self):
+        owner = object()
+        try:
+            await self.begin_capture(owner)
+            if self.scoped_capture and not await self.ring.wait_first(timeout=30):
+                raise ValueError("no protected screen frame available")
+            yield
+        finally:
+            await self.end_capture(owner)
+
     def media(self, msg):
         kind, ts, seq = HEADER.unpack_from(msg)
         if not math.isfinite(ts) or ts < 0:
@@ -374,6 +431,8 @@ class Session:
                 return
             self.audio.extend(payload)
             return
+        if kind == 1 and self.scoped_capture and not self.capture_ready:
+            return  # delayed packet from a completed request
         if kind != 1 or (self.ring.newest() and seq <= self.ring.seq):
             raise ValueError("invalid frame kind or sequence")
         try:
@@ -458,6 +517,61 @@ class Session:
             self.last_error = f"{type(exc).__name__}: {exc}"[:300]  # local only, for logs and benches
             await self.emit("error", code="audio", message="Cannot transcribe or start task")
 
+    @staticmethod
+    def decode_clip(encoded):
+        if not isinstance(encoded, str) or not 1 <= len(encoded) <= 1_600_000:
+            raise ValueError("invalid speech clip")
+        pcm = base64.b64decode(encoded, validate=True)
+        if not pcm or len(pcm) % 2:
+            raise ValueError("invalid PCM16")
+        return pcm
+
+    async def transcribe_online(self, token, pcm):
+        """One completed phrase, never a preview. No task creation or provider fallback."""
+        text = ""
+        try:
+            if heard_speech(pcm, 24000):
+                stt = make_stt(self.cfg.stt, self.cfg)
+                text = clean_transcript(await stt.transcribe(pcm, 24000))
+                if len(text) > 4096:
+                    raise ValueError("unexpected transcript length")
+            status = "busy" if self.turn_busy() or self.guard_tripped() else "ok"
+        except Exception as exc:
+            # No provider error body, URLs, keys or transcripts in logs/UI errors.
+            status = {
+                "Voice HTTP 401": "auth", "Voice HTTP 403": "auth",
+                "Voice HTTP 429": "limit", "Voice network error": "network",
+                "Voice HTTP 400": "format", "Voice HTTP 404": "format",
+                "Voice HTTP 422": "format", "Invalid voice response": "format",
+            }.get(str(exc), "failed")
+            text = ""
+        if self.online_token == token:
+            await self.emit("online.transcript", token=token, text=text, status=status)
+
+    async def cancel_online(self, token, *, notify=False):
+        if not token or token != self.online_token:
+            return
+        job = self.online_transcription
+        self.online_token = None
+        if job and not job.done():
+            job.cancel()
+            await asyncio.gather(job, return_exceptions=True)
+            if notify:
+                await self.emit("online.transcript", token=token, text="", status="busy")
+
+    async def transcribe_local(self, token, pcm):
+        """Return text only. The app checks the wake phrase and session before submitting a task."""
+        try:
+            recognizer = LocalTranscription(self.cfg.stt, self.cfg.stt_language)
+            text = clean_transcript(await recognizer.transcribe(pcm, 24000)) if heard_speech(pcm, 24000) else ""
+        except Exception:
+            await self.emit("local.transcript", token=token, text="", status="failed")
+            return
+        # A command can begin during the previous turn and finish after it.
+        # Decide at completion, but never execute across a stop or takeover.
+        status = "busy" if self.local_interrupted or self.turn_busy() or self.guard_tripped() else "ok"
+        await self.emit("local.transcript", token=token, text=text, status=status)
+
     async def receive(self, msg):
         if isinstance(msg, bytes):
             self.media(msg)
@@ -467,6 +581,11 @@ class Session:
         if not isinstance(d, dict):
             raise ValueError("invalid event data")
         match event["type"]:
+            case "capture.ready":
+                # A WebSocket ordering barrier: all earlier frames belonged
+                # to the previous request and have already been discarded.
+                if self.capture_id and d.get("capture_id") == self.capture_id:
+                    self.capture_ready = True
             case "media.frame.meta":
                 if type(d["seq"]) is not int or (
                     "display" in d and (type(d["display"]) is not int or not 0 <= d["display"] <= 0xFFFFFFFF)
@@ -477,6 +596,38 @@ class Session:
                         f.meta.update(
                             {k: d[k] for k in ("display", "scale", "changed_rect", "region", "windows") if k in d}
                         )
+            case "input.online.cancel":
+                await self.cancel_online(d.get("token"))
+            case "input.online.transcribe":
+                token = d.get("token")
+                if not isinstance(token, str) or not 1 <= len(token) <= 64:
+                    raise ValueError("invalid online transcription token")
+                # The client echoes the route the user consented to. Credentials
+                # and the actual destination come exclusively from the running brain.
+                if (not self.cfg.stt.startswith("voice-api:") or self.live is not None
+                        or self.cfg.stt != "voice-api:" + str(d.get("spec", ""))
+                        or not d.get("base") or d["base"] != os.environ.get("FREEFALL_VOICE_BASE_URL")):
+                    await self.emit("online.transcript", token=token, text="", status="unavailable")
+                    return
+                if self.online_transcription and not self.online_transcription.done():
+                    await self.emit("online.transcript", token=token, text="", status="busy")
+                    return
+                pcm = self.decode_clip(d.get("pcm"))
+                self.online_token = token
+                self.online_transcription = asyncio.create_task(self.transcribe_online(token, pcm))
+            case "input.local.transcribe":
+                token, encoded = d.get("token"), d.get("pcm")
+                if not isinstance(token, str) or not 1 <= len(token) <= 64:
+                    raise ValueError("invalid local transcription token")
+                if not is_local(self.cfg.stt) or self.live is not None:
+                    await self.emit("local.transcript", token=token, text="", status="unavailable")
+                    return
+                if self.local_transcription and not self.local_transcription.done():
+                    await self.emit("local.transcript", token=token, text="", status="busy")
+                    return
+                pcm = self.decode_clip(encoded)
+                self.local_interrupted = False
+                self.local_transcription = asyncio.create_task(self.transcribe_local(token, pcm))
             case "input.audio.end":
                 if self.audio_overflow:
                     self.audio_overflow = False
@@ -518,6 +669,8 @@ class Session:
                 # A report without ax_focus means nothing is focused (or the
                 # client cannot tell): never keep an older focus.
                 self.state.pop("ax_focus", None)
+                if self.scoped_capture and not self.capture_ready:
+                    d = {k: v for k, v in d.items() if k in ("held", "drive_consent")}
                 self.state.update(d)
                 self.state_t = time.monotonic()
                 if "drive_consent" in d:
@@ -557,6 +710,8 @@ class Session:
             case "ax.result":
                 self.resolve(d["query_id"], d)
             case "ax.elements":
+                if self.scoped_capture and not self.capture_ready:
+                    return
                 # Only from a client bound to one target app: its tables hold
                 # that app's elements and nothing else (PROTOCOL.md).
                 if not self.target_app or self.local:
@@ -777,7 +932,7 @@ class Session:
         try:
             await self.publish_tasks()
             await self.label("Thinking")
-            async with asyncio.timeout(self.cfg.max_seconds):
+            async with asyncio.timeout(self.cfg.max_seconds), self.screen_request():
                 await self.fresh()
                 self.planning = b
                 try:
@@ -831,6 +986,7 @@ class Session:
     # ------------------------------------------------------- instant commands
     INSTANT_ERRORS = {
         "open_not_found": "no app or folder by that name",
+        "window_not_visible": "目标窗口未能显示在前台",
         "off_target_app": "this session only acts in its target app",
         "stale_target": "the screen changed; try again",
         "mode_unavailable": "that mode is not available",
@@ -861,14 +1017,18 @@ class Session:
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called."""
         try:
-            async with asyncio.timeout(self.cfg.max_seconds):
+            # Include protection and first-frame latency in the visible task.
+            await self.publish_tasks()
+            if self.scoped_capture:
+                await self.label("Thinking")
+            async with asyncio.timeout(self.cfg.max_seconds), self.screen_request():
                 await self.fresh()
                 frame = self.ring.newest() or await self.ring.wait_first()
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
                 b = self.brain(decider=decider, model=NoModel())
-                await self.publish_tasks()
+                b.bind_user_goal(t.title)
                 await b.raw(lines)
             failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
@@ -957,6 +1117,7 @@ class Session:
 
     async def live_stop(self, notify=True, *, disconnected=False):
         agent, self.live = self.live, None
+        await self.end_capture("live")
         if agent is None:
             return
         try:
@@ -1034,7 +1195,10 @@ class Session:
         # types into its process alone; Drive types into the frontmost app,
         # so the client's last state must say the shared app is frontmost
         # (the client checks again right before typing).
-        if self.target_app and self.mode == "drive" and self.state.get("frontmost_app") != self.target_app:
+        def wrong_target():
+            return self.target_app and self.mode == "drive" and self.state.get("frontmost_app") != self.target_app
+
+        if not self.scoped_capture and wrong_target():
             await self.emit(
                 "error", code="insert", message="Private mode inserts only into the shared app; switch to it first"
             )
@@ -1043,8 +1207,11 @@ class Session:
         async def run():
             result = []
             try:
-                await self.fresh()
-                result = await self.brain().raw(["type " + quote(text)])
+                async with self.screen_request():
+                    await self.fresh()
+                    if wrong_target():
+                        return result
+                    result = await self.brain().raw(["type " + quote(text)])
                 return result
             finally:
                 if not (result and result[-1].endswith(" (ok)")):
@@ -1061,9 +1228,14 @@ class Session:
         self.audio.clear()
         self.audio_overflow = False
         if self.live is not None:
+            await self.end_capture("live")
             self.live.cancel_tools()
         self.fresh_after = self.clock.now()
-        for job in (self.transcription, self.job):
+        # Ordinary task interruption must not orphan a pending caption token.
+        # The app still gets its reply and can continue listening.
+        self.local_interrupted = True
+        await self.cancel_online(self.online_token, notify=notify)
+        for job in (self.transcription, self.job, self.local_transcription if not notify else None):
             if job and not job.done() and job != asyncio.current_task():
                 job.cancel()
                 await asyncio.gather(job, return_exceptions=True)
@@ -1109,6 +1281,8 @@ class Session:
             raise ValueError("no screen frame")
         match op:
             case "observe":
+                if self.scoped_capture and not self.capture_ready:
+                    raise ValueError("screen capture is off between requests")
                 if not await self.ring.wait_first():
                     raise ValueError("no screen frame")
                 f = self.ring.newest()
@@ -1139,8 +1313,9 @@ class Session:
                 self.validate_mode(self.mode)
 
                 async def act():
-                    await self.fresh()
-                    return await self.brain().raw(args["lines"])
+                    async with self.screen_request():
+                        await self.fresh()
+                        return await self.brain().raw(args["lines"])
 
                 self.job = asyncio.create_task(act())
                 try:

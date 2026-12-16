@@ -22,6 +22,8 @@ public final class BrainProcess {
     /// The command of the brain this object started last (nil before the first start).
     public private(set) var lastCommand: BrainLaunch.Command?
     private(set) var keysPrint: Int?
+    private var endpoint: CompatibleEndpoint?
+    private var voiceEndpoint: CompatibleEndpoint?
     private var stdinPipe: Pipe?
     public var startTimeout: TimeInterval = 25
     /// Overrides for tests; the app uses the defaults.
@@ -85,6 +87,7 @@ public final class BrainProcess {
     /// a brain this object starts or already owns. Calls `done` on the main queue.
     /// `arguments`: extra `serve` flags (voice settings); a change restarts our child too.
     public func ensure(brainURL: String, providerSpec: String, arguments: [String] = [],
+                       endpoint: CompatibleEndpoint? = nil, voiceEndpoint: CompatibleEndpoint? = nil,
                        keys: @escaping () -> [String: String], done: @escaping (Outcome) -> Void) {
         guard let ep = BrainLaunch.localEndpoint(brainURL) else {
             DispatchQueue.main.async { done(.alreadyRunning) }  // remote brain: not ours to start
@@ -95,7 +98,8 @@ public final class BrainProcess {
             if running {
                 let k = keys()
                 current = k
-                if spec != providerSpec || args != arguments || keysPrint != BrainLaunch.fingerprint(k) { stopNow() }
+                if spec != providerSpec || args != arguments || self.endpoint != endpoint ||
+                    self.voiceEndpoint != voiceEndpoint || keysPrint != BrainLaunch.fingerprint(k) { stopNow() }
             }
             if Self.listening(host: ep.host, port: ep.port) {
                 let mine = running
@@ -103,13 +107,14 @@ public final class BrainProcess {
                 return
             }
             let outcome = start(host: ep.host, port: ep.port, providerSpec: providerSpec, arguments: arguments,
-                                keys: current ?? keys())
+                                endpoint: endpoint, voiceEndpoint: voiceEndpoint, keys: current ?? keys())
             DispatchQueue.main.async { done(outcome) }
         }
     }
 
     func start(host: String, port: Int, providerSpec: String, arguments: [String] = [],
-               keys: [String: String]) -> Outcome {
+               endpoint: CompatibleEndpoint? = nil, voiceEndpoint: CompatibleEndpoint? = nil,
+                       keys: [String: String]) -> Outcome {
         let cmd: BrainLaunch.Command
         do {
             cmd = try BrainLaunch.command(
@@ -123,7 +128,10 @@ public final class BrainProcess {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: cmd.executable)
         p.arguments = cmd.arguments
-        p.environment = BrainLaunch.childEnvironment(base: baseEnvironment, keys: keys)
+        var env = endpoint?.environment(baseEnvironment) ?? baseEnvironment
+        env[VoiceService.urlVariable] = voiceEndpoint?.base
+        env[VoiceService.keyVariable] = nil
+        p.environment = BrainLaunch.childEnvironment(base: env, keys: keys)
         let log = logURL
         // Owner-only log (0600): it never holds keys, but it holds what the brain said.
         FileManager.default.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600])
@@ -139,6 +147,8 @@ public final class BrainProcess {
             return .failed("Could not start the brain (\(cmd.executable)): \(error.localizedDescription)")
         }
         process = p
+        self.endpoint = endpoint
+        self.voiceEndpoint = voiceEndpoint
         spec = providerSpec
         args = arguments
         keysPrint = BrainLaunch.fingerprint(keys)
@@ -177,6 +187,8 @@ public final class BrainProcess {
         try? stdinPipe?.fileHandleForWriting.close()
         stdinPipe = nil
         process = nil
+        endpoint = nil
+        voiceEndpoint = nil
         spec = nil
         args = []
         keysPrint = nil

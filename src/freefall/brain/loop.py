@@ -989,6 +989,9 @@ class Brain:
             timing.extra["app_frame_seq"] = f.seq
 
     # ------------------------------------------------------------------- turn
+    def _await_inflight_on_stream_error(self, exc: Exception) -> bool:
+        return False
+
     async def _turn(self, turn: int) -> tuple[int, bool]:
         """Run one planner turn. Returns (#commands, stopped_early)."""
         frames = self.ring.latest(self.cfg.frames_per_turn)
@@ -1140,22 +1143,35 @@ class Brain:
                     done_queued = True
 
         try:
-            async for chunk in stream:
-                now = self.clock.now()
-                text_parts.append(chunk)
-                if self.killswitch.stopped or self.interrupted.is_set():
-                    stopped = True
-                    break
-                if line_start is None and chunk.strip():
-                    line_start = now
-                if "\n" in chunk:
-                    parsed = parser.feed(chunk)
-                    handle(parsed, now, line_start)
-                    line_start = now if parser.buffer.strip() else None
+            try:
+                async for chunk in stream:
+                    now = self.clock.now()
+                    text_parts.append(chunk)
+                    if self.killswitch.stopped or self.interrupted.is_set():
+                        stopped = True
+                        break
+                    if line_start is None and chunk.strip():
+                        line_start = now
+                    if "\n" in chunk:
+                        parsed = parser.feed(chunk)
+                        handle(parsed, now, line_start)
+                        line_start = now if parser.buffer.strip() else None
+                    else:
+                        parser.feed(chunk)
                 else:
-                    parser.feed(chunk)
-            else:
-                handle(parser.flush(), self.clock.now(), line_start)
+                    handle(parser.flush(), self.clock.now(), line_start)
+            except Exception as exc:
+                if self._await_inflight_on_stream_error(exc):
+                    # The planner failed, not the desktop connection. Discard
+                    # incomplete and queued lines, but let the command already
+                    # in flight reach its normal acknowledgement boundary.
+                    while not queue.empty():
+                        pending, _, check = queue.get_nowait()
+                        check.cancel()
+                        self._not_run(pending)
+                    queue.put_nowait(None)
+                    await disp_task
+                raise
             queue.put_nowait(None)
             await disp_task
         except (asyncio.CancelledError, Exception) as exc:

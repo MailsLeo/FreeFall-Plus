@@ -19,6 +19,19 @@ class FrameRing:
         # with a clock reading taken just before (coarse clocks on Windows).
         self.changes = 0
 
+    def clear(self) -> None:
+        """Forget screen data without reusing sequence numbers."""
+        with self._lock:
+            self._frames.clear()
+            self.last_changed_t = None
+
+    def discard_through(self, seq: int) -> None:
+        """A new background view must not include previous desktop frames."""
+        with self._lock:
+            while self._frames and self._frames[0].seq <= seq:
+                self._frames.popleft()
+            self.last_changed_t = next((f.t for f in reversed(self._frames) if f.changed), None)
+
     def push(self, frame: Frame, *, seq: int | None = None) -> Frame:
         with self._lock:
             self._seq = self._seq + 1 if seq is None else seq

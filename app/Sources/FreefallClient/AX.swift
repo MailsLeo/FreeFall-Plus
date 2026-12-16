@@ -57,6 +57,18 @@ public struct AXNode: CustomStringConvertible {
         return arr.map(AXNode.init)
     }
 
+    // Chrome can expose several windows with identical coordinates. An element
+    // table for a covered tab can otherwise win both hit testing and typing.
+    var chromeWindow: AXNode? {
+        node(kAXFocusedWindowAttribute) ?? node(kAXMainWindowAttribute) ?? windows.first
+    }
+
+    func belongs(to window: AXNode) -> Bool {
+        if CFEqual(element, window.element) { return true }
+        guard let owner = node(kAXWindowAttribute) else { return false }
+        return CFEqual(owner.element, window.element)
+    }
+
     func node(_ name: String) -> AXNode? {
         guard let v = attr(name), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
         return AXNode(v as! AXUIElement)
@@ -119,28 +131,33 @@ public struct AXNode: CustomStringConvertible {
     /// Hit test with a fallback: when the app does not answer the hit test
     /// (seen right after launch), walk its windows for the smallest element
     /// whose frame holds the point.
-    public func elementOrDeepest(at p: CGPoint) -> AXNode? {
+    public func elementOrDeepest(at p: CGPoint, in window: AXNode? = nil) -> AXNode? {
         // Inactive apps can answer with an element that does not hold the point
         // (often their menu bar); ignore such hits.
         let hit = element(at: p).flatMap { h -> AXNode? in
+            if let window, !h.belongs(to: window) { return nil }
             guard h.role != "AXApplication" else { return h }
             return (h.frame?.contains(p) ?? false) ? h : nil
         }
         // A hit on a leaf is final; a hit on a container (window, group) is
         // refined by walking down, because some apps answer coarse hit tests
         // when their window is not on the current Space.
-        let containers: Set<String> = ["AXApplication", "AXWindow", "AXGroup", "AXScrollArea", "AXSplitGroup", "AXLayoutArea"]
+        let containers: Set<String> = ["AXApplication", "AXWindow", "AXGroup", "AXScrollArea", "AXSplitGroup", "AXLayoutArea", "AXWebArea", "AXRootGroup"]
         if let h = hit, !containers.contains(h.role) { return h }
         var best: (AXNode, CGFloat)?
-        let roots = hit.map { $0.role == "AXApplication" ? allWindows : [$0] } ?? allWindows
+        let roots = window.map { [$0] } ?? hit.map { $0.role == "AXApplication" ? allWindows : [$0] } ?? allWindows
         var stack = roots.filter { $0.frame?.contains(p) ?? false }
         var seen = 0
-        while let n = stack.popLast(), seen < 3000 {
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.35
+        while let n = stack.popLast(), seen < 3000, ProcessInfo.processInfo.systemUptime < deadline {
             seen += 1
             guard let f = n.frame, f.contains(p) else { continue }
             let area = f.width * f.height
             if best == nil || area <= best!.1 { best = (n, area) }
-            stack.append(contentsOf: n.children)
+            if n.role == "AXLink" && n.actions.contains(kAXPressAction) { return n }
+            let visible = n.attr(kAXVisibleChildrenAttribute) as? [AXUIElement]
+            if let visible, !visible.isEmpty { stack.append(contentsOf: visible.reversed().map(AXNode.init)) }
+            else { stack.append(contentsOf: n.children.reversed()) }
         }
         return best?.0
     }

@@ -686,7 +686,9 @@ import Testing
         #expect(ClientSession.confirmWait(requested: 60, limit: 10) == 10)
         #expect(ClientSession.confirmWait(requested: 5, limit: 10) == 5)
         #expect(ClientSession.confirmWait(requested: .nan, limit: 3) == 3)
-        #expect(ClientSession.confirmWait(requested: 60, limit: 0) == 10)
+        #expect(ClientSession.confirmWait(requested: 60, limit: 0) == 30)
+        #expect(ClientSession.confirmWait(requested: 60, limit: SessionConfig().confirmCountdown) == 30)
+        #expect(ClientSession.confirmWait(requested: 60, limit: 55) == 55)
         var cfg = SessionConfig()
         cfg.confirmCountdown = 3
         #expect(ClientSession(config: cfg).confirmCountdown == 3)
@@ -914,5 +916,175 @@ import Testing
         )
         let out = ex.axType("hello", field: okField, planned: [])
         #expect(out?.ok == true && out?.via == "ax-value")
+    }
+}
+
+extension ClientTests {
+    @Test func confirmationForReturnGuardsAgainstStaleClicks() throws {
+        let model = BuddyModel()
+        var approvals = [Bool]()
+        model.onConfirm = { _, ok in approvals.append(ok) }
+        let summary = "press return (the focused element is unknown)"
+        #expect(ConfirmPill.prompt(summary).contains("回车"))
+        #expect(ConfirmPill.prompt("press return (button Delete)").contains("Delete"))
+        model.requestConfirm(id: "new", summary: summary, countdown: 10)
+        model.answerConfirm(true, id: "old")
+        #expect(approvals.isEmpty)
+        model.answerConfirm(true, id: "new")
+        model.answerConfirm(true, id: "new")
+        #expect(approvals == [true])
+        #expect(Executor.chromeAddressBar(bundle: "com.google.Chrome", role: "AXTextField", names: ["地址栏和搜索栏"]))
+        #expect(!Executor.chromeAddressBar(bundle: "com.google.Chrome", role: "AXButton", names: ["地址栏和搜索栏"]))
+        #expect(!Executor.chromeAddressBar(bundle: "other", role: "AXTextField", names: ["Address and search bar"]))
+        let keys = try #require(Keys.parseCombo("enter"))
+        #expect(keys == ["return"])
+        #expect(KeyboardLayout.shared.resolve("return") == 36)
+        let poster = RecordingPoster()
+        let executor = Executor(mode: .background, poster: poster)
+        let plan = Executor(mode: .dryRun).execute(.press(keys: keys), mapping: nil).planned
+        try executor.postAll(plan, to: .process(2345))
+        #expect(poster.log.filter { $0.0.key == "return" }.map { $0.0.kind } == [.keyDown, .keyUp])
+        #expect(poster.log.allSatisfy { $0.1 == .process(2345) })
+    }
+}
+
+extension ClientTests {
+    @Test func calculatorEqualsNeverPostsReturnOrFollowsAReusedPID() {
+        let poster = RecordingPoster()
+        let ex = Executor(mode: .background, poster: poster)
+        ex.resolveOpen = { _ in .app(path: "/System/Applications/Calculator.app") }
+        ex.performOpen = { _, _ in nil }
+        ex.runningPID = { _ in 1234 }
+        #expect(ex.open("Calculator").ok)
+        let process = ProcessIdentity(pid: 1234, startSec: 1, startUsec: 0)
+        func prepare(_ expires: Double = 8) -> String {
+            let digit = Executor.CalculatorDigit(process: process, expires: expires)
+            ex.calculatorDigit = digit
+            return digit.token
+        }
+        func submit(_ proof: String, key: String = "=", running: Bool = true) -> Bool {
+            ex.calculatorEquals(.press(keys: [key]), proof: proof) { running }.ok
+        }
+        ex.calculatorProcess = { ProcessIdentity(pid: $0, startSec: 2, startUsec: 0) }
+        #expect(!submit(prepare()))
+        ex.calculatorProcess = { _ in process }
+        #expect(!submit(prepare(-1)))
+        #expect(!submit(prepare(), key: "return"))
+        #expect(!submit(prepare(), running: false))
+        let stopped = prepare()
+        _ = ex.releaseAll()
+        #expect(!submit(stopped))
+        #expect(poster.log.isEmpty)
+        let proof = prepare()
+        #expect(submit(proof))
+        #expect(!submit(proof))
+        #expect(poster.log.map { $0.0.key } == ["=", "="])
+        #expect(poster.log.allSatisfy { $0.1 == .process(1234) })
+    }
+
+    @Test func inputBindingDependsOnTheFieldAndNeverOnAppNames() {
+        for role in ["AXTextArea", "AXTextField", "AXComboBox", "AXSearchField"] {
+            #expect(Executor.editable(role: role, subrole: ""))
+            #expect(!Executor.editable(role: role, subrole: "AXSecureTextField"))
+        }
+        #expect(!Executor.editable(role: "AXButton", subrole: ""))
+    }
+
+    @Test func verifiedQuestionSurvivesOverlayButNotChangingTheField() {
+        let poster = RecordingPoster()
+        let ex = Executor(mode: .background, poster: poster)
+        ex.resolveOpen = { _ in .app(path: "/mock/ChatGPT.app") }
+        ex.performOpen = { _, _ in nil }
+        ex.runningPID = { _ in 4321 }
+        #expect(ex.open("ChatGPT").ok)
+        var matches = true
+        func submit() -> ExecOutcome {
+            let item = Executor.QueryEntry(pid: 4321, expires: 12, kind: .field) { matches }
+            ex.queryEntry = item
+            _ = ex.execute(.clearInk, mapping: nil)
+            _ = ex.execute(.say(text: "checking"), mapping: nil)
+            return ex.submitQuery(.press(keys: ["return"]), proof: item.token) { true }
+        }
+        matches = false
+        #expect(!submit().ok && poster.log.isEmpty)
+        matches = true
+        #expect(submit().observed["target"] == "query-field")
+        #expect(poster.log.map { $0.0.key } == ["return", "return"])
+        #expect(poster.log.allSatisfy { $0.1 == .process(4321) })
+    }
+
+    @Test func chromeSearchBindsReturnToOneVerifiedAddressField() {
+        let poster = RecordingPoster()
+        let ex = Executor(mode: .background, poster: poster)
+        ex.resolveOpen = { _ in .app(path: "/mock/Google Chrome.app") }
+        ex.performOpen = { _, _ in nil }
+        ex.runningPID = { _ in 1234 }
+        #expect(ex.open("Chrome").ok)
+        var matches = true
+        func enter(_ proof: String, running: Bool = true) -> Bool {
+            ex.submitQuery(.press(keys: ["return"]), proof: proof) { running }.ok
+        }
+        func prepare(pid: pid_t = 1234, expires: Double = 8) -> String {
+            let item = Executor.QueryEntry(pid: pid, expires: expires) { matches }
+            ex.queryEntry = item
+            return item.token
+        }
+        #expect(!enter(prepare(pid: 1235)))
+        #expect(!enter(prepare(expires: -1)))
+        _ = prepare()
+        #expect(!enter("wrong"))
+        matches = false
+        #expect(!enter(prepare()))
+        matches = true
+        #expect(!enter(prepare(), running: false))
+        let stopped = prepare()
+        _ = ex.releaseAll()
+        #expect(!enter(stopped))
+        #expect(poster.log.isEmpty)
+        let proof = prepare()
+        #expect(enter(proof))
+        #expect(!enter(proof))
+        #expect(poster.log.allSatisfy { $0.1 == .process(1234) })
+        #expect(poster.log.filter { $0.0.key == "return" }.map { $0.0.kind } == [.keyDown, .keyUp])
+    }
+
+    @Test func chromeSearchRejectsPageImitationsAndDialogs() {
+        func field(_ ancestors: [String], top: CGFloat = 60, name: String = "地址栏和搜索栏") -> Bool {
+            Executor.isNativeAddressField(role: "AXTextField", names: [name], ancestors: ancestors, top: top)
+        }
+        #expect(field(["AXGroup", "AXToolbar", "AXWindow"]))
+        #expect(field(["AXGroup", "AXWindow"], name: "Address and search bar"))
+        #expect(!field(["AXToolbar", "AXWebArea", "AXWindow"]))
+        #expect(!field(["AXSheet", "AXWindow"]))
+        #expect(!field(["AXGroup", "AXWindow"], name: "message"))
+        #expect(!field(["AXToolbar", "AXWindow"], top: 260))
+        #expect(!field(["AXToolbar"]))
+    }
+
+    @Test func chromeOnlyReplacesAnEmptyOrFullySelectedAddress() {
+        let url = "https://www.baidu.com/s?wd=百度地图"
+        #expect(Executor.chromeReplacement(url, value: "", selection: nil))
+        #expect(Executor.chromeReplacement(url, value: "🌏", selection: NSRange(location: 0, length: 2)))
+        #expect(!Executor.chromeReplacement(url, value: "🌏", selection: NSRange(location: 0, length: 1)))
+        #expect(!Executor.chromeReplacement(url, value: "old", selection: nil))
+        #expect(!Executor.chromeReplacement(url + "\n", value: "", selection: nil))
+    }
+
+    @Test func searchLinkUnaffectedByDistantAnimation() {
+        var gate = FrameGate()
+        var grid = [UInt8](repeating: 0, count: FrameGate.cols * FrameGate.rows)
+        var history = FrameHistory()
+        func record(_ seq: UInt32) {
+            let rect = gate.feed(grid, width: 1280, height: 800)
+            history.record(seq: seq, ts: Double(seq), changedRect: rect, changedTiles: gate.changedTiles)
+        }
+        record(1)
+        grid[0] = 80
+        grid[grid.count - 1] = 120
+        record(2)
+        #expect(!history.isStale(seq: 1, now: 3, point: (137,184)))
+        grid[37 * FrameGate.cols + 27] = 255
+        record(3)
+        #expect(history.isStale(seq: 1, now: 4, point: (137,184)))
     }
 }

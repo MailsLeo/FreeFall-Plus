@@ -402,6 +402,11 @@ def _only_adds_exclusions(cfg: Config, data: dict[str, Any]) -> dict[str, Any]:
 
 def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None = None) -> Config:
     cfg = Config()
+    # Desktop tasks often need separate turns to open an app, act, and
+    # verify each step. Apply this before any explicit user limits.
+    if os.environ.get("FREEFALL_EXIT_WITH_APP") == "1":
+        cfg.max_turns = 32
+        cfg.max_seconds = 300.0
     paths = [Path(path).expanduser()] if path is not None else CONFIG_PATHS
     for p in paths:
         if path is None and not p.is_file():

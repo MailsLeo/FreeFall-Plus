@@ -195,6 +195,7 @@ public struct FrameHistory: Sendable {
         public var seq: UInt32
         public var ts: Double
         public var changedRect: [Int]?
+        var tiles: [[Int]]? = nil
     }
 
     public var staleMs: Double
@@ -206,8 +207,8 @@ public struct FrameHistory: Sendable {
         self.capacity = capacity
     }
 
-    public mutating func record(seq: UInt32, ts: Double, changedRect: [Int]?) {
-        entries.append(Entry(seq: seq, ts: ts, changedRect: changedRect))
+    public mutating func record(seq: UInt32, ts: Double, changedRect: [Int]?, changedTiles: [[Int]]? = nil) {
+        entries.append(Entry(seq: seq, ts: ts, changedRect: changedRect, tiles: changedTiles))
         if entries.count > capacity { entries.removeFirst(entries.count - capacity) }
     }
 
@@ -226,8 +227,16 @@ public struct FrameHistory: Sendable {
             guard let r = e.changedRect else { return true }  // unknown region: assume it changed
             if r.isEmpty { continue }  // heartbeat: nothing changed since the previous frame
             guard r.count == 4 else { return true }
-            let hit = p.x + radius >= r[0] && p.x - radius <= r[0] + r[2] && p.y + radius >= r[1] && p.y - radius <= r[1] + r[3]
-            if hit { return true }
+            func intersects(_ box: [Int]) -> Bool {
+                guard box.count == 4 else { return true }
+                return p.x + radius >= box[0] && p.x - radius <= box[0] + box[2]
+                    && p.y + radius >= box[1] && p.y - radius <= box[1] + box[3]
+            }
+            guard intersects(r) else { continue }
+            // Two distant animations can surround a stationary search link.
+            // Retain the full target radius and check every intervening frame.
+            guard let tiles = e.tiles, !tiles.isEmpty else { return true }
+            if tiles.contains(where: intersects) { return true }
         }
         return false
     }

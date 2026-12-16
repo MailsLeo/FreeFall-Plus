@@ -22,7 +22,10 @@ struct SettingsView: View {
 
     @ObservedObject var state: AppState
     @ViewState var pane: Pane? = .general
+    @ViewState var editingVoice = false
+    @ViewState var editingCompatible = false
     @StateObject var mic = MicrophonePermission()
+    @StateObject private var permissions = PermissionsModel()
     @StateObject var appNotes = AppNotesModel()
     @ViewState var noteApp = ""
     @ViewState var noteText = ""
@@ -64,6 +67,8 @@ struct SettingsView: View {
         }
         .tint(P.canopy)
         .frame(width: 700, height: 520)
+        .sheet(isPresented: $editingVoice) { OnlineVoiceSettings(state: state) }
+        .sheet(isPresented: $editingCompatible) { CompatibleSettings(state: state) }
     }
 
     var general: some View {
@@ -123,14 +128,14 @@ struct SettingsView: View {
         Section(header: FormHeader("Safety")) {
             Toggle(isOn: $state.confirmRisky) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Ask before sending, deleting, paying or entering a password")
-                    Text("Everything else runs without asking. Off: Freefall never asks.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("高风险操作执行前确认")
+                    Text("普通操作自动执行并检查结果。付款、删除、对外发送、输入密码等高风险操作需要确认。关闭后高风险操作也不再询问。").font(T.callout).foregroundStyle(P.ink2)
                 }
             }
-            Stepper(value: $state.countdown, in: 1...10) {
+            Stepper(value: $state.countdown, in: SessionConfig.confirmationRange) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack { Text("Countdown"); Spacer(); Text("\(state.countdown) s").font(T.mono.monospacedDigit()).foregroundStyle(P.ink2) }
-                    Text("How long a confirmation waits. If you don't choose Now, Freefall does not do it.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("核对操作后，在主屏幕顶部点「确认执行」。连续语音开启且字幕可见时，也可按字幕提示说「确认」和本次数字。超时自动取消。").font(T.callout).foregroundStyle(P.ink2)
                 }
             }
             Toggle(isOn: $state.driveConsent) {
@@ -172,14 +177,19 @@ struct SettingsView: View {
             LabeledContent("Provider and model") {
                 HStack {
                     Picker("", selection: Binding(get: { state.provider }, set: { name in
+                        if name == CompatibleEndpoint.name { editingCompatible = true; return }
                         state.provider = name
                         state.model = BrainLaunch.provider(named: name).defaultModel
                         state.brainSettingsChanged()
                     })) {
                         ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
-                    }.labelsHidden().frame(width: 110)
-                    TextField("", text: $state.model).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 130)
-                        .onSubmit { state.brainSettingsChanged() }
+                    }.labelsHidden().frame(width: state.provider == CompatibleEndpoint.name ? 170 : 110)
+                    if state.provider == CompatibleEndpoint.name {
+                        Button("编辑…") { editingCompatible = true }
+                    } else {
+                        TextField("", text: $state.model).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 130)
+                            .onSubmit { state.brainSettingsChanged() }
+                    }
                 }
             }
             ChatGPTPlanRow(state: state)
@@ -206,6 +216,20 @@ struct SettingsView: View {
 
     var models: some View {
         Form {
+            Section {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("第三方模型", systemImage: "network").font(.headline)
+                        Text(state.provider == CompatibleEndpoint.name
+                             ? "\(state.model) · \(state.compatibleURL)" : "OpenAI Compatible · Chat Completions")
+                            .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer()
+                    Button(state.provider == CompatibleEndpoint.name ? "编辑配置…" : "配置接口…") {
+                        editingCompatible = true
+                    }.buttonStyle(.borderedProminent)
+                }
+            }
             brainSection
             Section(header: FormHeader("API keys")) {
                 Picker("Key", selection: $keyAccount) {
@@ -252,7 +276,7 @@ struct SettingsView: View {
                 }
                 Text(state.sendingText + ".").font(T.callout).foregroundStyle(P.ink2)
                 Text(state.captureMode == .screen
-                     ? "Every window on the display you are using streams to the model while Freefall runs, plus your voice and the text of the app you are using."
+                     ? "收到指令后才采集画面，任务结束即停止。全屏自动排除微信、常用密码管理器和系统通知，在本机遮挡识别出的敏感文字。识别可能遗漏，处理敏感内容请仅共享指定应用。"
                      : "Only that app's windows are sent; everything else is blacked out, and Freefall reads and acts in that app only.")
                     .font(T.callout).foregroundStyle(P.ink2)
                 if state.companion.memoryEnabled {
@@ -271,10 +295,10 @@ struct SettingsView: View {
             memorySection
             appNotesSection
             Section(header: FormHeader("Permissions")) {
-                permissionRow("Screen Recording", CGPreflightScreenCaptureAccess()) {
+                permissionRow("Screen Recording", permissions.screen) {
                     PermissionsModel.open("Privacy_ScreenCapture")
                 }
-                permissionRow("Accessibility", AXIsProcessTrusted()) {
+                permissionRow("Accessibility", permissions.accessibility) {
                     PermissionsModel.open("Privacy_Accessibility")
                 }
                 permissionRow("Microphone", mic.status == .authorized,
@@ -282,10 +306,17 @@ struct SettingsView: View {
                     Task { await mic.resolve { PermissionsModel.open("Privacy_Microphone") } }
                 }
                 .disabled(mic.requesting)
-                .onAppear { mic.refresh() }
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    mic.refresh()
+                HStack {
+                    Button("重新检测", action: refreshPermissions)
+                    if !permissions.screen {
+                        Text("允许录屏后，请退出并重新打开 Freefall。")
+                            .font(T.callout).foregroundStyle(P.ink2)
+                    }
                 }
+            }
+            .onAppear(perform: refreshPermissions)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                refreshPermissions()
             }
         }
     }
@@ -297,10 +328,16 @@ struct SettingsView: View {
         return apps
     }
 
+    private func refreshPermissions() {
+        permissions.refresh()
+        mic.refresh()
+    }
+
     func permissionRow(_ name: String, _ ok: Bool, button: String = "Open", action: @escaping () -> Void) -> some View {
         LabeledContent(name) {
             HStack {
                 Image(systemName: ok ? "checkmark.circle.fill" : "circle").foregroundStyle(ok ? P.landed : P.ink3)
+                    .accessibilityLabel(ok ? "已授权" : "未授权")
                 Button(button, action: action)
             }
         }
@@ -344,6 +381,59 @@ struct SettingsView: View {
 
     var voice: some View {
         Form {
+            Section(header: FormHeader(state.onlineInput == nil ? "连续语音 · 本地识别" : "Live · 在线语音")) {
+                ContinuousToggle(state: state)
+                Toggle("屏幕底部显示实时字幕", isOn: $state.showCaptions)
+                    .disabled(state.continuous)
+                Toggle("使用唤醒词（推荐）", isOn: $state.requireWake)
+                    .disabled(state.continuous)
+                if state.requireWake {
+                    if state.onlineInput != nil {
+                        Toggle("本地唤醒后再上传", isOn: $state.localWakeBeforeUpload)
+                            .disabled(state.continuous || !LocalWakePhrase.supported)
+                        Text(LocalWakePhrase.supported
+                             ? "需要 Mac 已安装对应语言的语音资源。关闭此项会逐句上传，再判断唤醒词。"
+                             : "本地唤醒需要 macOS 26 或更高版本。")
+                            .font(T.callout).foregroundStyle(P.ink2)
+                    }
+                    LabeledContent("唤醒词") {
+                        TextField("例如 小助手", text: $state.wakeWord)
+                            .textFieldStyle(.roundedBorder).frame(width: 172)
+                        Button("恢复默认") { state.wakeWord = ContinuousCommand.defaultWake }
+                    }.disabled(state.continuous)
+                    if ContinuousCommand.validWake(state.wakeWord) {
+                        Text("已自动保存。说「\(state.wakeExample)，打开计算器」，或先唤醒，6 秒内再说指令。可用「、」分隔别名，例如「小管家、萧管家」。")
+                            .font(T.callout).foregroundStyle(P.ink2)
+                    } else {
+                        Text("最多 3 个名称，每个 2 至 16 个字，避开停止口令。").foregroundStyle(.orange)
+                    }
+                }
+                Picker("说完后等待", selection: $state.continuousPauseMS) {
+                    ForEach(SpeechSegmenter.pauseOptionsMS, id: \.self) { ms in
+                        Text(String(format: "%.1f 秒", Double(ms) / 1000)
+                             + (ms == SpeechSegmenter.defaultPauseMS ? "（默认）" : "")).tag(ms)
+                    }
+                }.disabled(state.continuous)
+                Text("停顿期间可以继续说，不用重复唤醒词。经常需要想一想时，可选 3.2 秒。")
+                    .font(T.callout).foregroundStyle(P.ink2)
+                if let input = state.onlineInput {
+                    Text(state.onlineNotice(input)).font(T.callout).foregroundStyle(P.ink2)
+                } else {
+                    Text("录音留在本机，指令文字和当前共享范围内的画面、应用文字仍会交给主模型。")
+                        .font(T.callout).foregroundStyle(P.ink2)
+                }
+                Text("监听时暂停朗读。说「停止监听」关闭麦克风，或说「全部停止」同时停止任务。")
+                    .font(T.callout).foregroundStyle(P.ink2)
+            }
+            Section(header: FormHeader("在线语音")) {
+                LabeledContent("按键说话、Live 与回复朗读") {
+                    Button("配置与检测…") { editingVoice = true }
+                }
+                Text((state.onlineInput.map { "识别 · " + $0.input.label + " · " + $0.base }
+                      ?? (state.voiceKeptLocal ? "识别 · 本地优先" : "识别 · 默认服务"))
+                     + (state.voiceEngine == .custom && state.voiceOn ? "\n朗读 · " + state.voiceService.output.label + " · " + state.voiceService.base : ""))
+                    .font(T.callout).foregroundStyle(P.ink2)
+            }
             Section(header: FormHeader("Voice")) {
                 Picker("Microphone", selection: Binding(get: { state.companion.microphoneUID ?? "" },
                                                         set: { state.companion.microphoneUID = $0.isEmpty ? nil : $0 })) {
@@ -354,7 +444,7 @@ struct SettingsView: View {
                     }
                 }
                 LabeledContent("Format") { Text("24 kHz mono, 40 ms chunks").font(T.mono).foregroundStyle(P.ink2) }
-                Text("The microphone opens while you hold the talk keys, and stays open while Live is on. A chosen microphone that is unplugged falls back to the system default.")
+                Text("开启连续语音或 Live 后，麦克风会保持开启。所选麦克风断开时使用系统默认设备。")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
             Section(header: FormHeader("Speech to text")) {
@@ -386,9 +476,13 @@ struct SettingsView: View {
                 Picker("Voice engine", selection: $state.voiceEngine) {
                     Text("On this Mac").tag(SpeechSettings.Engine.system)
                     Text("OpenAI (cloud)").tag(SpeechSettings.Engine.openai)
+                    if state.voiceService.speak { Text("在线语音").tag(SpeechSettings.Engine.custom) }
                 }
                 .disabled(!state.voiceOn)
                 .onChange(of: state.voiceEngine) { _, _ in state.voiceName = "" }
+                if state.voiceEngine == .custom {
+                    LabeledContent("Voice") { Text(state.voiceService.voice) }
+                } else {
                 Picker("Voice", selection: $state.voiceName) {
                     Text("Default").tag("")
                     if state.voiceEngine == .system {
@@ -398,6 +492,7 @@ struct SettingsView: View {
                     }
                 }
                 .disabled(!state.voiceOn)
+                }
                 HStack {
                     Text("Rate")
                     Spacer()
@@ -405,13 +500,13 @@ struct SettingsView: View {
                     Slider(value: $state.voiceRate, in: 0...1).frame(width: 150)
                     Text("Fast").font(T.caption).foregroundStyle(P.ink3)
                 }
-                .disabled(!state.voiceOn)
+                .disabled(!state.voiceOn || (state.voiceEngine == .custom && state.voiceService.output == .tts))
                 LabeledContent("Test") {
                     Button("Play a test reply") { state.playTestReply() }
                         .accessibilityHint("Speaks one sample line in the chosen voice. No microphone needed.")
                 }
                 .disabled(!state.voiceOn)
-                Text(state.voiceEngine == .system
+                Text(state.voiceEngine == .custom ? "回复文本将发往 " + state.voiceService.base + "，合成失败时使用系统语音。" : state.voiceEngine == .system
                      ? "Spoken on this Mac: no key, nothing leaves your computer. The talk keys or Esc stop it at once."
                      : (KeychainStore.has(account: "OPENAI_API_KEY")
                         ? "Each reply's text goes to OpenAI with your OpenAI key and plays as it streams. The talk keys or Esc stop it at once."

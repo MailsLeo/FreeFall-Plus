@@ -115,6 +115,52 @@ import Testing
         #expect(ex.selectedAll == nil)
     }
 
+    @Test func emptyEditorNeedsNoSelectionSupportAndStillChecksIdentity() {
+        for value in ["", "\n", "\r\n"] {
+            let ex = executor(), input = Field()
+            input.value = value
+            var field = input.field()
+            field.isSettable = { $0 != kAXSelectedTextRangeAttribute }
+            field.readRange = { nil }
+            #expect(ex.selectAll(field: field, pid: 42, planned: []) { _ in input.focused }.ok)
+            input.focused = false
+            #expect(ex.execute(.type(text: "项目"), mapping: nil).error == "stale_target")
+            #expect(input.value == value && input.writes.isEmpty)
+        }
+    }
+
+    @Test func richEditorReceivesExactlyOneEditAndAnActualReturn() throws {
+        final class Editor: EventPoster {
+            var input = "", submitted = [String]()
+            func post(_ event: OSEvent, to target: PostTarget) throws {
+                #expect(target == .process(42))
+                if event.kind == .unicode { input += event.text ?? "" }
+                if event.kind == .keyDown && event.key == "return" {
+                    submitted.append(input)
+                    input = ""
+                }
+            }
+        }
+        let editor = Editor(), ex = Executor(mode: .background, poster: editor)
+        ex.resolveOpen = { _ in .app(path: "/tmp/FixtureApp.app") }
+        ex.performOpen = { _, _ in nil }
+        ex.runningPID = { _ in 42 }
+        ex.axTypeSleep = { _ in }
+        _ = ex.open("FixtureApp")
+        let field = Executor.AXTextField(readValue: { editor.input + "\n" }, isSettable: { _ in false },
+                                         set: { _, _ in false })
+        #expect(ex.selectAll(field: field, pid: 42, planned: []) { _ in true }.ok)
+        let text = "今天示例市的天气怎么样？"
+        let result = ex.execute(.type(text: text), mapping: nil)
+        #expect(result.ok && result.via == "pid-events" && editor.input == text)
+        let receipt = Executor.QueryEntry(pid: 42, expires: 30, kind: .field) { editor.input == text }
+        ex.queryEntry = receipt
+        let out = ex.submitQuery(.press(keys: ["return"]), proof: receipt.token) { true }
+        #expect(out.ok && out.observed["input_unchanged"] == nil)
+        #expect(!ex.submitQuery(.press(keys: ["return"]), proof: receipt.token) { true }.ok)
+        #expect(editor.submitted == [text] && editor.input == "")
+    }
+
     @Test func secureValueIsNeverRead() {
         let ex = Executor(mode: .background, poster: RecordingPoster()), input = Field()
         var secure = input.field()

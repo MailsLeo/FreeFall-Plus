@@ -26,6 +26,90 @@ import Testing
         return e
     }
 
+    @Test func renamedApplicationCanOpenByItsOwnAlternateName() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let bundle = root.appendingPathComponent("NewName.app")
+        let contents = bundle.appendingPathComponent("Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let info: [String: Any] = ["CFBundlePackageType": "APPL", "CFBundleName": "NewName",
+                                   "CFBundleIdentifier": "test.freefall.renamed", "CFBundleDisplayName": "新名字",
+                                   "CFBundleAlternateNames": ["Previous Name"], "MDItemKeywords": ["unrelated"]]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: contents.appendingPathComponent("Info.plist"))
+        let names = Executor.applicationNames(at: bundle.path)
+        #expect(names.contains("Previous Name") && names.contains("新名字"))
+        #expect(names.contains("test.freefall.renamed") && !names.contains("unrelated"))
+        let calls = Opens()
+        let client = executor(.background, opens: calls)
+        client.resolveOpen = { name in
+            OpenTarget.resolve(name, home: "/tmp", isFolder: { _ in false },
+                               list: { $0 == "/Applications" ? ["NewName.app"] : [] }, names: { _ in names })
+        }
+        client.runningPID = { $0 == "/Applications/NewName.app" ? 1234 : nil }
+        #expect(client.execute(.open(target: "previous name"), mapping: nil).ok)
+        #expect(client.lastPID == 1234)
+        client.targetApp = "DifferentApp"
+        #expect(client.execute(.open(target: "Previous Name"), mapping: nil).error == "off_target_app")
+        #expect(calls.calls.count == 1)
+    }
+
+    @Test func explicitOpenChecksTheWindowBeforeAllowingBackgroundKeys() {
+        let opens = Opens()
+        let e = executor(.background, opens: opens)
+        e.runningPID = { _ in 4242 }
+        var shown: [pid_t] = []
+        e.showWindow = { shown.append($0); return true }
+        for request in ["帮我打开 FixtureApp 查询", "Launch fixtureapp"] {
+            let out = e.execute(.open(target: "FixtureApp"), mapping: nil, openRequest: request)
+            #expect(out.ok && out.observed["foreground"] == "true")
+            #expect(e.mode == .background && e.lastPID == 4242)
+        }
+        for request in ["后台打开 FixtureApp", "Open FixtureApp in the background", "打开 Safari", "使用 FixtureApp"] {
+            #expect(e.execute(.open(target: "FixtureApp"), mapping: nil, openRequest: request).ok)
+        }
+        #expect(opens.calls.map(\.1) == [true, true, false, false, false, false])
+        #expect(shown == [4242, 4242])
+        #expect(Executor.requestsWindow("帮我打开示例应用", names: ["Example", "示例应用"]))
+        e.showWindow = { _ in false }
+        #expect(e.execute(.open(target: "FixtureApp"), mapping: nil, openRequest: "打开 FixtureApp").error == "window_not_visible")
+    }
+
+    @MainActor @Test func onlyTheActiveUserTaskCanRequestForegroundPresentation() async throws {
+        var config = SessionConfig()
+        config.captureOnRequest = true
+        let session = ClientSession(config: config)
+        defer { session.close() }
+        let opens = Opens()
+        session.executor.resolveOpen = { _ in .app(path: "/tmp/FixtureApp.app") }
+        session.executor.performOpen = { target, show in
+            opens.calls.append((target, show))
+            return "open_failed"  // don't start a real app
+        }
+        for (id, origin, state) in [("1", "user", "active"), ("1", "user", "done"), ("2", "model", "active")] {
+            session.handle(Envelope(type: EventType.taskUpdated, ts: 0, data: [
+                "task_id": .string(id), "title": "打开 FixtureApp", "state": .string(state), "origin": .string(origin)
+            ]))
+            session.captureRequest(CaptureRequest(id: id, active: true))
+            session.queue = [WireCommand(cmdID: "c" + id, line: "open FixtureApp", mode: "background")]
+            session.pump()
+            for _ in 0..<100 where session.busy { try await Task.sleep(nanoseconds: 5_000_000) }
+            session.captureRequest(CaptureRequest(id: id, active: false))
+        }
+        #expect(opens.calls.map(\.1) == [true, false, false])
+    }
+
+    @Test func delayedRecheckRequiresTheSameForegroundProcessInTheTask() {
+        let app = ProcessIdentity(pid: 42, startSec: 100, startUsec: 0)
+        let reused = ProcessIdentity(pid: 42, startSec: 200, startUsec: 0)
+        #expect(Executor.canRecheckEntry(age: 43, bound: nil, process: app, frontmost: nil))
+        #expect(Executor.canRecheckEntry(age: 65, bound: app, process: app, frontmost: 42))
+        #expect(!Executor.canRecheckEntry(age: 65, bound: nil, process: app, frontmost: 42))
+        #expect(!Executor.canRecheckEntry(age: 65, bound: app, process: app, frontmost: 43))
+        #expect(!Executor.canRecheckEntry(age: 65, bound: reused, process: app, frontmost: 42))
+        #expect(!Executor.canRecheckEntry(age: 121, bound: app, process: app, frontmost: 42))
+    }
+
     @Test func openFollowsTheMode() {
         let opens = Opens()
         // Dry-run resolves and reports, opens nothing.

@@ -93,19 +93,29 @@ struct OverlayRootView: View {
                         .position(x: x, y: center.y)
                         .allowsHitTesting(false)
                 }
-                // Pill: centred on the body centre, its centre 22 pt + half height below it.
+            }
+            // A confirmation must remain clickable even with the buddy hidden,
+            // on an edge or on a different display. The primary screen alone
+            // owns its hit rectangle while waiting.
+            let confirming = model.confirm != nil
+            if confirming ? origin == .zero : model.visible && onThisScreen {
                 PillContent(model: model, time: pose.time)
                     .background(GeometryReader { g in
                         Color.clear.preference(key: PillFrameKey.self, value: g.frame(in: .named("overlay")))
                     })
-                    .frame(width: 600, height: 60)
-                    .position(x: center.x, y: center.y + Theme.Buddy.pillGap + 15)
+                    .frame(width: min(600, size.width - 24), height: 80)
+                    .position(x: confirming ? size.width / 2 : center.x,
+                              y: confirming ? 92 : center.y + Theme.Buddy.pillGap + 15)
             }
         }
         .coordinateSpace(name: "overlay")
         .frame(width: size.width, height: size.height)
         .onPreferenceChange(PillFrameKey.self) { r in
-            model.pillRect = r.isNull ? nil : r.offsetBy(dx: origin.x, dy: origin.y)
+            guard model.confirm == nil || origin == .zero else { return }
+            if !r.isNull { model.pillRect = r.offsetBy(dx: origin.x, dy: origin.y) }
+            else if let old = model.pillRect, CGRect(origin: origin, size: size).contains(CGPoint(x: old.midX, y: old.midY)) {
+                model.pillRect = nil
+            }
         }
         .accessibilityHidden(model.confirm == nil)
     }
@@ -191,7 +201,7 @@ struct PillContent: View {
         Group {
             if let c = model.confirm {
                 ConfirmPill(summary: c.summary, remaining: c.remaining(at: time), total: c.total, hovering: c.hoverStart != nil,
-                            onApprove: { model.answerConfirm(true) }, onCancel: { model.answerConfirm(false) })
+                            onApprove: { model.answerConfirm(true, id: c.id) }, onCancel: { model.answerConfirm(false, id: c.id) })
                     .onHover { model.hoverConfirm($0) }
             } else if model.state != .idle && !model.labelText.isEmpty {
                 LabelPill(state: model.state, text: model.labelText, time: time, onStop: { model.onStop?() })

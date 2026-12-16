@@ -58,3 +58,24 @@ on one side and not here fails the tests.
 - Drawings never post input and are never drawn over a password field.
 - A client without UI denies every `confirm.request`.
 - The brain listens on loopback only unless the user opts into a remote brain.
+
+## On-demand desktop capture
+
+A client advertising `capture.on_request` connects without starting a screen stream.
+For the first active request the brain sends `capture.request` with a fresh
+`capture_id` and `active: true`. The client replies with `capture.ready` and the
+same ID before sending new frames. WebSocket ordering separates late frames from
+the previous capture. JPEG sequence numbers keep increasing across requests.
+
+When the final request ends the brain sends `active: false` with that ID. Both
+ends discard screen and accessibility caches. Clients ignore stale stop IDs and
+stop locally on cancellation or disconnect. An idle `observe` cannot start capture.
+Clients without this capability retain their previous streaming behavior.
+
+When the Mac desktop app opens a background target during a full-screen task,
+`observed.view_after` gives the final sequence number of the previous view
+as a decimal string. The planner discards earlier frames, crops and pending
+commands and waits for a higher sequence number. An app view is bound to the
+same process instance for input and capture, with sensitive text masking
+still enabled. If binding fails, `observed.view_unavailable` is `"true"`.
+Opening an application alone does not certify completion of additional steps.

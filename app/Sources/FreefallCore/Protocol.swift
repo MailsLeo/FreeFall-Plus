@@ -5,6 +5,9 @@ public enum EventType {
     // client -> brain
     public static let sessionCreate = "session.create"
     public static let inputTextAppend = "input.text.append"
+    public static let onlineTranscribe = "input.online.transcribe"
+    public static let onlineCancel = "input.online.cancel"
+    public static let localTranscribe = "input.local.transcribe"
     public static let inputAudioEnd = "input.audio.end"
     public static let commandResults = "computer.command.results"
     public static let inputNack = "computer.input.nack"
@@ -14,6 +17,7 @@ public enum EventType {
     public static let confirmReply = "confirm.reply"
     public static let clientState = "client.state"
     public static let mediaFrameMeta = "media.frame.meta"
+    public static let captureReady = "capture.ready"
     public static let liveStart = "live.start"
     public static let liveStop = "live.stop"
     public static let axResult = "ax.result"
@@ -25,11 +29,14 @@ public enum EventType {
     /// The user cleared, dismissed or paused drawings, or one moved (docs/draw.md).
     public static let drawEvent = "draw.event"
     // brain -> client
+    public static let onlineTranscript = "online.transcript"
+    public static let localTranscript = "local.transcript"
     public static let liveState = "live.state"
     public static let liveTranscript = "live.transcript"
     public static let liveActivity = "live.activity"
     public static let axQuery = "ax.query"
     public static let sessionCreated = "session.created"
+    public static let captureRequest = "capture.request"
     public static let labelUpdated = "computer.label.updated"
     public static let commands = "computer.commands"
     public static let safetyStarted = "computer.safety.started"
@@ -210,6 +217,17 @@ public enum SpeechModelState: Equatable, Sendable {
     }
 }
 
+public struct CaptureReady: Codable, Equatable, Sendable {
+    public var capture_id: String
+    public init(id: String) { capture_id = id }
+}
+
+public struct CaptureRequest: Codable, Equatable, Sendable {
+    public var capture_id: String
+    public var active: Bool
+    public init(id: String, active: Bool) { capture_id = id; self.active = active }
+}
+
 public struct LiveStart: Codable, Equatable, Sendable {
     public var provider: String?
     /// Play the live model's voice. Spoken replies are opt-in: the brain sends
@@ -228,6 +246,17 @@ public struct LiveState: Codable, Equatable, Sendable {
     public var error: String?
 }
 
+public struct LocalTranscript: Codable, Equatable, Sendable {
+    public var token: String
+    public var text: String
+    public var status: String
+    public init(token: String, text: String, status: String) {
+        self.token = token
+        self.text = text
+        self.status = status
+    }
+}
+
 public struct LiveTranscript: Codable, Equatable, Sendable {
     public var role: String  // user | agent
     public var text: String
@@ -241,6 +270,8 @@ public struct LiveActivity: Codable, Equatable, Sendable {
 }
 
 public struct AXQuery: Codable, Equatable, Sendable {
+    /// Safety check. Empty for focus, [x, y] for a click. Never include values.
+    public var action_target: [Int]? = nil
     public var query_id: String
     public var app: String?
 }
@@ -522,6 +553,9 @@ public struct WireCommand: Codable, Equatable, Sendable {
     /// refuse with `ax_focus_failed` rather than click or type at the
     /// element's centre when AX focus fails.
     public var ax_only: Bool?
+    public var chrome_search: String?
+    public var query_return: String?
+    public var calculator_equals: String?
     public init(cmdID: String, line: String, frameSeq: UInt32? = nil, mode: String? = nil, element: ElementRef? = nil,
                 axOnly: Bool? = nil) {
         self.cmd_id = cmdID
