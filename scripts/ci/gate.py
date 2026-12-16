@@ -173,9 +173,13 @@ def workflow_problems(path: Path) -> list[str]:
 
 
 def workflows() -> list[str]:
-    files = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
+    files = sorted(
+        path
+        for folder in ("workflows", "upstream-workflows")
+        for path in (ROOT / ".github" / folder).glob("*.y*ml")
+    )
     if not files:
-        return ["no workflows found in .github/workflows"]
+        return ["no active workflows or upstream templates found"]
     problems = []
     for f in files:
         problems += workflow_problems(f)

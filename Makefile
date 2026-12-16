@@ -240,9 +240,10 @@ ci-deps: tools
 # Workflows: actionlint, zizmor, and our policy (no pull_request_target,
 # actions pinned by commit, read-only token by default, a timeout on every
 # job, no continue-on-error).
+WORKFLOW_FILES := $(wildcard .github/workflows/*.y*ml .github/upstream-workflows/*.y*ml)
 ci-workflows: tools
-	$(TOOLS_BIN)/actionlint
-	$(TPY)/zizmor --no-progress --min-severity low .github
+	$(TOOLS_BIN)/actionlint $(WORKFLOW_FILES)
+	$(TPY)/zizmor --no-progress --min-severity low $(WORKFLOW_FILES)
 	$(TPY)/python scripts/ci/gate.py workflows
 
 ci-leaks: tools venv

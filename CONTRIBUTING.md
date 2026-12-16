@@ -1,5 +1,7 @@
 # Contributing
 
+FreeFall Plus keeps the four upstream GitHub Actions workflows in [upstream-workflows](.github/upstream-workflows/) as inactive templates. Run checks locally with `make ci`. The workflow checks cover both templates and active workflows.
+
 Thanks for helping. A few rules keep this project safe to run on people's machines.
 
 ## Setup
