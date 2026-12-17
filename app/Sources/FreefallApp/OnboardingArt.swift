@@ -59,6 +59,17 @@ private func lines(_ widths: [CGFloat]) -> some View {
     }
 }
 
+struct FreeFallPlusIcon: View {
+    let size: CGFloat
+    var body: some View {
+        Image(nsImage: NSApp.applicationIconImage)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
 struct WelcomeArt: View {
     let reduceMotion: Bool
     @ViewState private var float = false
@@ -68,7 +79,8 @@ struct WelcomeArt: View {
                 Circle().stroke(Color.white.opacity(0.35 - Double(i) * 0.1), lineWidth: 1.5)
                     .frame(width: 150 + CGFloat(i) * 70, height: 150 + CGFloat(i) * 70)
             }
-            BuddyView(state: .idle).scaleEffect(3.4)
+            FreeFallPlusIcon(size: 124)
+                .shadow(color: .indigo.opacity(0.22), radius: 14, y: 7)
                 .offset(y: float ? -6 : 6)
         }
         .offset(y: -150)

@@ -632,7 +632,7 @@ struct SettingsView: View {
         Form {
             Section {
                 HStack(spacing: 12) {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 42, height: 42).accessibilityHidden(true)
+                    FreeFallPlusIcon(size: 42)
                     VStack(alignment: .leading) {
                         Text("FreeFall Plus").font(T.title)
                         Text("Version \(Freefall.version). Open source, model-agnostic.").font(T.callout).foregroundStyle(P.ink2)

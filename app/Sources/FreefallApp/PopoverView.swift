@@ -154,7 +154,7 @@ struct PopoverView: View {
 
     var header: some View {
         HStack(spacing: 8) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 22, height: 22).accessibilityHidden(true)
+            FreeFallPlusIcon(size: 22)
             Text("FreeFall Plus").font(T.headline).foregroundStyle(P.ink)
             Label(state.microphoneOpen ? "麦克风开" : "麦克风关",
                   systemImage: state.microphoneOpen ? "mic.fill" : "mic.slash")

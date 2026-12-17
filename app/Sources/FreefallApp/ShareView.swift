@@ -86,7 +86,7 @@ struct DisclosureView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                DropMark(size: 28)
+                FreeFallPlusIcon(size: 34)
                 Text(state.wantsLive ? "开启 Live 前确认共享" : "确认 FreeFall Plus 的共享范围")
                     .font(T.title).foregroundStyle(P.ink)
             }
