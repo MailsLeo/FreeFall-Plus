@@ -80,6 +80,7 @@ binary() {
 binary gitleaks "$GITLEAKS_VERSION" \
   "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${GITLEAKS_ASSET}" \
   "$GITLEAKS_SHA" gitleaks
+if [ "${1:-}" = "--gitleaks-only" ]; then exit 0; fi
 binary actionlint "$ACTIONLINT_VERSION" \
   "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${ACTIONLINT_ASSET}" \
   "$ACTIONLINT_SHA" actionlint

@@ -4,6 +4,7 @@
     python3 scripts/ci/gate.py pins [--out FILE]   every Python dependency is pinned exactly;
                                                    writes them (markers dropped) for pip-audit
     python3 scripts/ci/gate.py leaks               no machine paths or personal emails in tracked text files
+    python3 scripts/ci/gate.py leaks --staged      check changed index entries and sensitive filenames
     python3 scripts/ci/gate.py conflicts           no merge conflict markers in any tracked text file
     python3 scripts/ci/gate.py workflows           workflow policy: no pull_request_target, actions
                                                    pinned by commit, read-only token by default,
@@ -18,7 +19,6 @@ import argparse
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -30,6 +30,8 @@ PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(\[[^\]]*\])?==([A-Za-z0-9.+!-]+
 
 def pins(out: Path | None) -> list[str]:
     """Every requirement in pyproject.toml (runtime, build and every extra) must be `name==version`."""
+    import tomllib
+
     data = tomllib.loads((ROOT / "pyproject.toml").read_text())
     reqs = list(data["project"].get("dependencies", []))
     for extra in data["project"].get("optional-dependencies", {}).values():
@@ -59,6 +61,8 @@ MACHINE_PATH = re.compile(
 )
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[A-Za-z][\w.-]*")
 EMAIL_OK = re.compile(r"@(example\.(com|org|net)|users\.noreply\.github\.com)$")
+ENV_TEMPLATES = {".env.example", ".env.sample", ".env.template"}
+KEY_EXTENSIONS = (".p12", ".pfx", ".keychain", ".keychain-db", ".key")
 SKIP_DIRS = ("docs/",)  # the website: generated from a template the export already scanned
 
 
@@ -74,20 +78,49 @@ def tracked_text_files(skip: tuple[str, ...] = SKIP_DIRS) -> list[Path]:
     return files
 
 
+def privacy_problems(rel: Path, data: bytes) -> list[str]:
+    # Never print line contents. A flagged line may also contain a credential.
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return []
+    problems = []
+    for i, line in enumerate(text.splitlines(), start=1):
+        if MACHINE_PATH.search(line):
+            problems.append(f"{rel}:{i}: machine path")
+        if "@" in line and any(not EMAIL_OK.search(m.group(0)) for m in EMAIL.finditer(line)):
+            problems.append(f"{rel}:{i}: email")
+    return problems
+
+
+def staged_leaks() -> list[str]:
+    # With renames disabled, each raw record is a header followed by one path.
+    # Read the index blob by ID so partial staging and deleted working files work.
+    diff = subprocess.check_output(
+        ["git", "diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=AMT", "-z"], cwd=ROOT
+    )
+    records = diff.split(b"\0")
+    problems = []
+    for header, path in zip(records[::2], records[1::2]):
+        _, mode, _, oid, _ = header.split()
+        if mode == b"160000":  # submodule
+            continue
+        rel = Path(path.decode(errors="surrogateescape"))
+        name = rel.name.lower()
+        if (name == ".env" or name.startswith(".env.")) and name not in ENV_TEMPLATES:
+            problems.append(f"{rel}: private environment file")
+        elif name.endswith(KEY_EXTENSIONS) or name in ("id_rsa", "id_ed25519"):
+            problems.append(f"{rel}: possible private key file")
+        else:
+            data = subprocess.check_output(["git", "cat-file", "blob", oid.decode()], cwd=ROOT)
+            problems.extend(privacy_problems(rel, data))
+    return problems
+
+
 def leaks() -> list[str]:
     problems = []
     for p in tracked_text_files():
-        try:
-            text = p.read_bytes().decode("utf-8")
-        except UnicodeDecodeError:
-            continue  # binary
-        rel = p.relative_to(ROOT)
-        for i, line in enumerate(text.splitlines(), start=1):
-            if MACHINE_PATH.search(line):
-                problems.append(f"{rel}:{i}: machine path: {line.strip()[:160]}")
-            for m in EMAIL.finditer(line):
-                if not EMAIL_OK.search(m.group(0)):
-                    problems.append(f"{rel}:{i}: email: {line.strip()[:160]}")
+        problems.extend(privacy_problems(p.relative_to(ROOT), p.read_bytes()))
     return problems
 
 
@@ -191,21 +224,22 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("pins")
     p.add_argument("--out", type=Path)
-    sub.add_parser("leaks")
+    sub.add_parser("leaks").add_argument("--staged", action="store_true")
     sub.add_parser("conflicts")
     sub.add_parser("workflows")
     args = ap.parse_args(argv)
     if args.cmd == "pins":
         problems = pins(args.out)
     elif args.cmd == "leaks":
-        problems = leaks()
+        problems = staged_leaks() if args.staged else leaks()
     elif args.cmd == "conflicts":
         problems = conflicts()
     else:
         problems = workflows()
     for line in problems:
         print(line)
-    print(f"{args.cmd}: " + ("ok" if not problems else f"{len(problems)} problem(s)"))
+    label = "staged privacy check" if args.cmd == "leaks" and args.staged else args.cmd
+    print(f"{label}: " + ("ok" if not problems else f"{len(problems)} problem(s)"))
     return 1 if problems else 0
 
 

@@ -12,6 +12,19 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 .venv/bin/python -m pytest
 ```
 
+### Local commit checks
+
+Run `make install-hooks` once per clone on Apple silicon macOS or x86_64 Linux.
+It installs the checksum-verified Gitleaks binary under `.tools/` and sets
+`core.hooksPath` to `.githooks` for this repository only. If you already use
+custom hooks, run `scripts/ci/tools.sh --gitleaks-only` and call
+`.githooks/pre-commit` from your pre-commit hook instead.
+
+Each commit runs offline. Gitleaks checks the staged diff for credentials.
+The privacy check reads the staged versions of changed files for personal
+emails, home paths and sensitive filenames such as `.env`. Fix and re-stage
+flagged files before retrying. If the scanner is missing, reinstall the hooks.
+
 ### Windows development
 
 From the checkout in PowerShell:

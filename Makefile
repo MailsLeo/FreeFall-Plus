@@ -15,6 +15,7 @@ help:
 	@echo "make dmg         dist/FreeFall-Plus-macOS-arm64.dmg with the brain inside (scripts/build_dmg.sh)"
 	@echo "make dmg-check   mount it and prove the app runs its bundled brain (scripts/check_dmg.sh)"
 	@echo "make test        Python tests and Swift tests"
+	@echo "make install-hooks  enable local pre-commit secret and privacy checks"
 	@echo "make test-all    brain, macOS, Windows and Linux clients, protocol (clients/MONOREPO.md)"
 	@echo "make check-windows  type-check the real Windows backends from any OS (rustup target add x86_64-pc-windows-msvc)"
 	@echo "make check-linux type-check the Linux client for x86_64 Linux from any OS (rustup target)"
@@ -170,6 +171,19 @@ ci: ci-lint ci-schema ci-python ci-rust ci-swift ci-security
 
 tools:
 	@scripts/ci/tools.sh
+
+.PHONY: install-hooks
+install-hooks:
+	@case "$$(git config --get core.hooksPath)" in \
+	  .githooks) ;; \
+	  '') for hook in "$$(git rev-parse --git-path hooks)"/*; do \
+	        case "$$hook" in *.sample) continue ;; esac; \
+	        if [ -x "$$hook" ]; then echo "Existing hook: $$hook. Install manually." >&2; exit 1; fi; \
+	      done ;; \
+	  *) echo "Custom core.hooksPath already configured. Install manually." >&2; exit 1 ;; \
+	esac
+	@scripts/ci/tools.sh --gitleaks-only
+	@git config --local core.hooksPath .githooks
 
 fmt: tools
 	$(TPY)/ruff check --fix .

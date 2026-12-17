@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import subprocess
 import sys
 from pathlib import Path
 
@@ -103,6 +104,25 @@ def test_leak_patterns(gate):
     for ok in ("a" + "@" + "example.com", "1+a" + "@" + "users.noreply.github.com"):
         assert gate.EMAIL_OK.search(gate.EMAIL.search(ok).group(0))
     assert not gate.EMAIL.search("cargo-deny" + "@" + "0.22.1")  # a version, not an address
+
+
+def test_staged_privacy_check_uses_index_and_redacts_content(gate, tmp_path, monkeypatch):
+    monkeypatch.setattr(gate, "ROOT", tmp_path)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    sample = tmp_path / ".env.example"
+    private = tmp_path / "local settings.txt"
+    mail = "someone" + "@" + "mail.test"
+    sample.write_text("user" + "@" + "example.org")
+    private.write_text(mail + "\n/" + "Users/someone/project")
+    (tmp_path / ".env.local").write_text("")
+    subprocess.run(["git", "add", "-f", "."], cwd=tmp_path, check=True)
+    sample.write_text(mail)
+    private.write_text("clean")
+    assert gate.staged_leaks() == [
+        ".env.local: private environment file",
+        "local settings.txt:1: email",
+        "local settings.txt:2: machine path",
+    ]
 
 
 def test_conflict_markers_are_found(gate, tmp_path):

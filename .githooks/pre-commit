@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+if [ ! -x .tools/bin/gitleaks ]; then
+    echo "Commit blocked: run 'make install-hooks' to restore Gitleaks." >&2
+    exit 1
+fi
+
+python3 scripts/ci/gate.py leaks --staged
+exec .tools/bin/gitleaks git --pre-commit --staged --redact=100 --no-banner --log-level warn \
+    --report-format template --report-template .githooks/findings.tmpl --report-path -
