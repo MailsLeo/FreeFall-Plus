@@ -154,8 +154,8 @@ struct PopoverView: View {
 
     var header: some View {
         HStack(spacing: 8) {
-            DropMark(size: 16)
-            Text("Freefall").font(T.headline).foregroundStyle(P.ink)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 22, height: 22).accessibilityHidden(true)
+            Text("FreeFall Plus").font(T.headline).foregroundStyle(P.ink)
             Label(state.microphoneOpen ? "麦克风开" : "麦克风关",
                   systemImage: state.microphoneOpen ? "mic.fill" : "mic.slash")
                 .font(T.caption).foregroundStyle(state.microphoneOpen ? P.canopy : P.ink2)
@@ -195,7 +195,7 @@ struct PopoverView: View {
             .buttonStyle(.plain)
             .accessibilityLabel((state.listening || state.continuous) ? "Stop listening" : "Talk")
             .help(state.continuous ? "停止连续监听" : "Talk: hold \(state.companion.talk.display)")
-            TextField("Ask Freefall to do something", text: $state.draft)
+            TextField("Ask FreeFall Plus to do something", text: $state.draft)
                 .textFieldStyle(.plain)
                 .font(T.body)
                 .foregroundStyle(P.ink)

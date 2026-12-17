@@ -96,7 +96,7 @@ private let right = CGRect(x: 832, y: 950, width: 680, height: 32)
 @Test func everyFreefallShortcutNeedsItsOwnKeys() {
     let c = ShortcutRules.conflict(Shortcut.defaultTalk, others: [Shortcut.defaultTalk])
     #expect(c?.blocking == true)
-    #expect(c?.message.contains("already a Freefall shortcut") == true)
+    #expect(c?.message.contains("already a FreeFall Plus shortcut") == true)
     #expect(!ShortcutRules.allowed(Shortcut(keyCode: 53, modifiers: [.control]), others: []))  // Esc
     #expect(!ShortcutRules.allowed(Shortcut("cmd+space")!, others: []))  // Spotlight
 }

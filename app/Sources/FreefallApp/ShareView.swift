@@ -87,7 +87,7 @@ struct DisclosureView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 DropMark(size: 28)
-                Text(state.wantsLive ? "开启 Live 前确认共享" : "确认 Freefall 的共享范围")
+                Text(state.wantsLive ? "开启 Live 前确认共享" : "确认 FreeFall Plus 的共享范围")
                     .font(T.title).foregroundStyle(P.ink)
             }
             ShareConsent(state: state, done: done)

@@ -172,7 +172,7 @@ public struct LabelPill: View {
         .floatingSurface(Capsule(), material: .ultraThinMaterial)
         .fixedSize()
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Freefall, \(text)")
+        .accessibilityLabel("FreeFall Plus, \(text)")
     }
 
     @ViewBuilder var labelText: some View {

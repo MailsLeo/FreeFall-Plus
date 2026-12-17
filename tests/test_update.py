@@ -132,7 +132,7 @@ def test_tampered_manifest_refused(gh, feed_dir, key):
     d = release(feed_dir, "0.3.0", priv)
     m = (d / "freefall-update.json").read_bytes()
     (d / "freefall-update.json").write_bytes(m.replace(hashlib.sha256(DMG).hexdigest().encode(), b"0" * 64))
-    with pytest.raises(UpdateError, match="not signed by Freefall"):
+    with pytest.raises(UpdateError, match="not signed by FreeFall Plus"):
         update.check("0.2.0", "macos-arm64", feed(gh, keys))
 
 
@@ -142,7 +142,7 @@ def test_wrong_key_refused(gh, feed_dir, key, tmp_path):
     other = tmp_path / "other.json"
     other.write_text(keys_json(other_pub))
     release(feed_dir, "0.3.0", priv)
-    with pytest.raises(UpdateError, match="not signed by Freefall"):
+    with pytest.raises(UpdateError, match="not signed by FreeFall Plus"):
         update.check("0.2.0", "macos-arm64", feed(gh, other))
 
 

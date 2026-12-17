@@ -110,5 +110,5 @@ enum OnboardingRender {
         return ok
     }
 
-    static let suite = "ai.freefall.app.onboarding-render"
+    static let suite = "io.github.mailsleo.freefallplus.onboarding-render"
 }

@@ -4,8 +4,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 app="$1"
-test -f "$app/Contents/MacOS/Freefall"
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = ai.freefall.app
+test -f "$app/Contents/MacOS/FreeFall Plus"
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = io.github.mailsleo.freefallplus
 kc="$HOME/Library/Keychains/freefall-signing.keychain-db"
 original="$(security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"[[:space:]]*$//')"
 test -n "$original"
@@ -27,7 +27,7 @@ codesign --keychain "$kc" --sign "$identity" --force --options runtime --timesta
     --entitlements Resources/Freefall.entitlements "$app"
 codesign --verify --deep --strict --verbose=1 "$app"
 # Reject both accidental ad-hoc builds and a certificate that does not match this keychain.
-codesign --verify -R="identifier \"ai.freefall.app\" and certificate leaf = H\"$identity\"" "$app"
+codesign --verify -R="identifier \"io.github.mailsleo.freefallplus\" and certificate leaf = H\"$identity\"" "$app"
 req="$(codesign -dr - "$app" 2>&1 | grep '^designated => ')"
 printf '%s\n' "$req"
 case "$req" in

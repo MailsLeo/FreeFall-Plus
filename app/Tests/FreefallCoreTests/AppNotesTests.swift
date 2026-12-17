@@ -12,10 +12,10 @@ import Testing
             ("Courrier", true), ("Safari", true), ("courrier", true),  // the same app twice
             ("Finder", true), (nil, true), ("  ", true),
             ("Spotlight", false),  // an agent, not an app the user works in
-            ("Freefall", true),  // Freefall itself
+            ("FreeFall Plus", true),  // FreeFall Plus itself
             ("Éditeur de script", true),
         ]
-        let names = AppNotes.choices(running: running, own: "Freefall")
+        let names = AppNotes.choices(running: running, own: "FreeFall Plus")
         #expect(names == ["Courrier", "Éditeur de script", "Finder", "Safari"])
         #expect(!names.contains("Mail"))
         #expect(AppNotes.choices(running: [], own: nil).isEmpty)

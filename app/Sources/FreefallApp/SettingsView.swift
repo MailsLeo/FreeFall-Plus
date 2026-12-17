@@ -93,7 +93,7 @@ struct SettingsView: View {
             Section(header: FormHeader("Drawing on screen")) {
                 Toggle(isOn: $state.drawingOn) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Let Freefall draw on my screen")
+                        Text("Let FreeFall Plus draw on my screen")
                         Text("Boxes, arrows, numbered steps, notes and written answers. Esc clears them; click one to dismiss it.")
                             .font(T.callout).foregroundStyle(P.ink2)
                     }
@@ -170,7 +170,7 @@ struct SettingsView: View {
             Toggle(isOn: $state.autoStartBrain) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Start the brain automatically")
-                    Text("When nothing answers at a local brain URL, Freefall starts one with your model and keys.")
+                    Text("When nothing answers at a local brain URL, FreeFall Plus starts one with your model and keys.")
                         .font(T.callout).foregroundStyle(P.ink2)
                 }
             }
@@ -253,7 +253,7 @@ struct SettingsView: View {
                     }
                 }
                 if keyDraft.saveFailed { Text("Could not save to Keychain. Try again.").foregroundStyle(.red) }
-                Text("Keys stay in your login Keychain. Freefall hands the selected model's key (and the OpenAI key, for voice) only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
+                Text("Keys stay in your login Keychain. FreeFall Plus hands the selected model's key (and the OpenAI key, for voice) only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
         }
@@ -277,7 +277,7 @@ struct SettingsView: View {
                 Text(state.sendingText + ".").font(T.callout).foregroundStyle(P.ink2)
                 Text(state.captureMode == .screen
                      ? "收到指令后才采集画面，任务结束即停止。全屏自动排除微信、常用密码管理器和系统通知，在本机遮挡识别出的敏感文字。识别可能遗漏，处理敏感内容请仅共享指定应用。"
-                     : "Only that app's windows are sent; everything else is blacked out, and Freefall reads and acts in that app only.")
+                     : "Only that app's windows are sent; everything else is blacked out, and FreeFall Plus reads and acts in that app only.")
                     .font(T.callout).foregroundStyle(P.ink2)
                 if state.companion.memoryEnabled {
                     Text(state.shownRecipients.isEmpty ? Disclosure.memoryLocal : Disclosure.memorySent)
@@ -289,7 +289,7 @@ struct SettingsView: View {
                 }
             }
             Section(header: FormHeader("What the model sees")) {
-                Toggle("Let the model see Freefall", isOn: $state.letModelSeeFreefall)
+                Toggle("Let the model see FreeFall Plus", isOn: $state.letModelSeeFreefall)
                 Text("Off: the buddy, pills and popover are hidden from screen capture.").font(T.callout).foregroundStyle(P.ink2)
             }
             memorySection
@@ -309,7 +309,7 @@ struct SettingsView: View {
                 HStack {
                     Button("重新检测", action: refreshPermissions)
                     if !permissions.screen {
-                        Text("允许录屏后，请退出并重新打开 Freefall。")
+                        Text("允许录屏后，请退出并重新打开 FreeFall Plus。")
                             .font(T.callout).foregroundStyle(P.ink2)
                     }
                 }
@@ -461,7 +461,7 @@ struct SettingsView: View {
                 })) {
                     ForEach(BrainLaunch.Voice.languages, id: \.code) { Text($0.name).tag($0.code) }
                 }
-                Text("The language you speak. It goes to speech to text and tells the model how to read your request. Applies to the brain Freefall starts.")
+                Text("The language you speak. It goes to speech to text and tells the model how to read your request. Applies to the brain FreeFall Plus starts.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
             SpeechRecognitionSection(state: state)
@@ -522,7 +522,7 @@ struct SettingsView: View {
 
     var startupSection: some View {
         Section(header: FormHeader("Startup")) {
-            Toggle("Open Freefall at login", isOn: Binding(get: { launchAtLogin }, set: { on in
+            Toggle("Open FreeFall Plus at login", isOn: Binding(get: { launchAtLogin }, set: { on in
                 state.loginItem.set(on)
                 launchAtLogin = state.loginItem.isOn
                 launchNote = state.loginItem.note
@@ -531,7 +531,7 @@ struct SettingsView: View {
             Toggle(isOn: $state.updateDaily) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Check for updates once a day")
-                    Text("Asks GitHub for a newer signed release and only tells you; nothing downloads without your OK. Off: Freefall checks only when you pick Check for Updates in the menu-bar icon's right-click menu.")
+                    Text("Asks GitHub for a newer signed release and only tells you; nothing downloads without your OK. Off: FreeFall Plus checks only when you pick Check for Updates in the menu-bar icon's right-click menu.")
                         .font(T.callout).foregroundStyle(P.ink2)
                 }
             }
@@ -576,7 +576,7 @@ struct SettingsView: View {
     /// only while that app is the one Freefall works in or the one in front.
     var appNotesSection: some View {
         Section(header: FormHeader("Notes for one app")) {
-            Text("Instructions the model follows in one app only, such as how to sign emails in your mail app. An app's notes are sent only with requests while that app is the one Freefall works in or the one in front, never for other apps. They never turn confirmations off.")
+            Text("Instructions the model follows in one app only, such as how to sign emails in your mail app. An app's notes are sent only with requests while that app is the one FreeFall Plus works in or the one in front, never for other apps. They never turn confirmations off.")
                 .font(T.callout).foregroundStyle(P.ink2)
             Text(Disclosure.appNotesLine(recipient: state.notesRecipient)).font(T.callout).foregroundStyle(P.ink2)
             if !appNotes.answer.enabled {
@@ -632,9 +632,9 @@ struct SettingsView: View {
         Form {
             Section {
                 HStack(spacing: 12) {
-                    DropMark(size: 36)
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 42, height: 42).accessibilityHidden(true)
                     VStack(alignment: .leading) {
-                        Text("Freefall").font(T.title)
+                        Text("FreeFall Plus").font(T.title)
                         Text("Version \(Freefall.version). Open source, model-agnostic.").font(T.callout).foregroundStyle(P.ink2)
                     }
                 }

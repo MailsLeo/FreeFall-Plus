@@ -7,13 +7,13 @@ import Testing
 /// turned on, and with it off the daily tick never starts a check.
 @MainActor
 @Test func dailyUpdateCheckIsOffByDefaultAndTickDoesNothing() {
-    let suite = "ai.freefall.app.update-default-tests"
+    let suite = "io.github.mailsleo.freefallplus.update-default-tests"
     guard let store = UserDefaults(suiteName: suite) else { return }
     store.removePersistentDomain(forName: suite)
     defer { store.removePersistentDomain(forName: suite) }
     let state = AppState(store: store)
     #expect(!state.updateDaily)
-    let u = UpdateController(state: state, appURL: URL(fileURLWithPath: "/nonexistent/Freefall.app"), current: "0.2.0")
+    let u = UpdateController(state: state, appURL: URL(fileURLWithPath: "/nonexistent/FreeFall Plus.app"), current: "0.2.0")
     u.dailyTick()
     #expect(u.phase == .idle)
     #expect(store.object(forKey: "updateLastCheck") == nil)  // nothing was asked
@@ -29,11 +29,11 @@ import Testing
 
 @MainActor
 @Test func updateMenuFollowsThePhase() {
-    let suite = "ai.freefall.app.update-menu-tests"
+    let suite = "io.github.mailsleo.freefallplus.update-menu-tests"
     guard let store = UserDefaults(suiteName: suite) else { return }
     store.removePersistentDomain(forName: suite)
     defer { store.removePersistentDomain(forName: suite) }
-    let u = UpdateController(state: AppState(store: store), appURL: URL(fileURLWithPath: "/nonexistent/Freefall.app"),
+    let u = UpdateController(state: AppState(store: store), appURL: URL(fileURLWithPath: "/nonexistent/FreeFall Plus.app"),
                              current: "0.2.0")
     #expect(u.menuTitle == "Check for Updates…" && u.menuEnabled)
 }

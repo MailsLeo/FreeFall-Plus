@@ -125,7 +125,7 @@ extension AppState {
     var continuousHint: String {
         if continuous && showCaptions && (session?.config.capture.includeOwnWindows == true ||
             (captureMode == .app && sharedApp?.lowercased() == "freefall")) {
-            return "共享 Freefall 窗口时已隐藏字幕"
+            return "共享 FreeFall Plus 窗口时已隐藏字幕"
         }
         if label == .waiting && continuous {
             if continuousCapture?.confirmation != nil {
@@ -177,7 +177,7 @@ extension AppState {
         // Never display room conversation in frames shared with the planner.
         guard session?.config.capture.includeOwnWindows == false,
               captureMode != .app || sharedApp?.lowercased() != "freefall" else {
-            continuousNote = "共享 Freefall 窗口时已隐藏字幕"
+            continuousNote = "共享 FreeFall Plus 窗口时已隐藏字幕"
             return
         }
         capture.subtitleVisible = true

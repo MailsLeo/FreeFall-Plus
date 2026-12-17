@@ -15,9 +15,9 @@ FREEFALL_CLIENT="$ROOT/app/.build/debug/freefall-client"
 FAKE="$ROOT/tests/fake_github.py"
 W="$ROOT/.scratch/e2e-update"
 APPS="$W/Applications"
-APP="$APPS/Freefall.app"
+APP="$APPS/FreeFall Plus.app"
 PROFILE="$W/profile"
-ID="ai.freefall.app.e2e-stub"
+ID="io.github.mailsleo.freefallplus.e2e-stub"
 
 [ -x "$PY" ] || { echo "missing $PY: run make venv" >&2; exit 2; }
 if [ ! -x "$FREEFALL_CLIENT" ]; then swift build --package-path "$ROOT/app" --product freefall-client >/dev/null; fi
@@ -43,19 +43,19 @@ version() { /usr/bin/plutil -extract CFBundleShortVersionString raw "$1/Contents
 
 make_app() {  # make_app DIR VERSION
   mkdir -p "$1/Contents/MacOS" "$1/Contents/Resources"
-  printf '#!/bin/sh\necho "stub %s"\n' "$2" > "$1/Contents/MacOS/Freefall"
-  chmod 755 "$1/Contents/MacOS/Freefall"
+  printf '#!/bin/sh\necho "stub %s"\n' "$2" > "$1/Contents/MacOS/FreeFall Plus"
+  chmod 755 "$1/Contents/MacOS/FreeFall Plus"
   /usr/bin/plutil -create xml1 "$1/Contents/Info.plist"
   /usr/bin/plutil -insert CFBundleIdentifier -string "$ID" "$1/Contents/Info.plist"
   /usr/bin/plutil -insert CFBundleShortVersionString -string "$2" "$1/Contents/Info.plist"
-  /usr/bin/plutil -insert CFBundleExecutable -string Freefall "$1/Contents/Info.plist"
+  /usr/bin/plutil -insert CFBundleExecutable -string "FreeFall Plus" "$1/Contents/Info.plist"
   /usr/bin/plutil -insert CFBundlePackageType -string APPL "$1/Contents/Info.plist"
   /usr/bin/codesign --force --sign - "$1" 2>/dev/null
 }
 
 # ------------------------------------------------------------------ fixtures
 make_app "$APP" 0.2.0
-make_app "$W/v3/Freefall.app" 0.3.0
+make_app "$W/v3/FreeFall Plus.app" 0.3.0
 /usr/bin/hdiutil create -quiet -volname Freefall -srcfolder "$W/v3" -format UDZO -ov "$W/Freefall-macOS.dmg"
 "$PY" -I "$FAKE" keygen --private "$W/key.b64" --public "$W/keys.json"
 "$PY" -I "$FAKE" release --dir "$W/feed" --version 0.3.0 --asset "macos-arm64=$W/Freefall-macOS.dmg" --key "$W/key.b64" >/dev/null
@@ -72,7 +72,7 @@ echo "fixtures ready in $(( $(date +%s) - T0 ))s, fake GitHub at $FREEFALL_UPDAT
 upd() { "$FREEFALL_CLIENT" update "$@" --app "$APP" --profile "$PROFILE" --python "$PY" 2>>"$W/freefall-client.err"; }
 unchanged() {  # the installed stub is still 0.2.0, nothing staged next to it
   [ "$(version "$APP")" = 0.2.0 ] || die "$1: the installed app changed"
-  [ "$(ls -A "$APPS")" = Freefall.app ] || die "$1: something was left next to the app: $(ls -A "$APPS")"
+  [ "$(ls -A "$APPS")" = "FreeFall Plus.app" ] || die "$1: something was left next to the app: $(ls -A "$APPS")"
 }
 refused() {  # refused NAME WORDS: install must fail with WORDS and change nothing
   if out=$(upd install --confirm download,restart); then die "$1 was installed: $out"; fi
@@ -84,7 +84,7 @@ refused() {  # refused NAME WORDS: install must fail with WORDS and change nothi
 # ------------------------------------------------------------- tamper cases
 cp "$REL/freefall-update.json.sig" "$W/good.sig"
 "$PY" -I -c 'import base64,sys; sys.stdout.write(base64.b64encode(bytes(64)).decode())' > "$REL/freefall-update.json.sig"
-refused "bad signature" "not signed by Freefall"
+refused "bad signature" "not signed by FreeFall Plus"
 cp "$W/good.sig" "$REL/freefall-update.json.sig"
 
 cp "$REL/Freefall-macOS.dmg" "$W/good.dmg"
@@ -114,9 +114,9 @@ out=$(upd install --confirm download,restart) || die "install failed: $out"
 echo "$out" | sed 's/^/     /'
 [ "$(version "$APP")" = 0.3.0 ] || die "installed app is $(version "$APP")"
 [ "$(version "$PROFILE/Freefall-previous.app")" = 0.2.0 ] || die "previous app not kept"
-[ "$(ls -A "$APPS")" = Freefall.app ] || die "left over next to the app: $(ls -A "$APPS")"
+[ "$(ls -A "$APPS")" = "FreeFall Plus.app" ] || die "left over next to the app: $(ls -A "$APPS")"
 /usr/bin/codesign --verify --strict "$APP" || die "installed app signature broken"
-[ "$("$APP/Contents/MacOS/Freefall")" = "stub 0.3.0" ] || die "installed app does not run"
+[ "$("$APP/Contents/MacOS/FreeFall Plus")" = "stub 0.3.0" ] || die "installed app does not run"
 ok "upgraded 0.2.0 -> 0.3.0 in $(( $(date +%s) - T1 ))s, old one kept in the profile"
 
 # ---------------------------------------------------------------- rollback

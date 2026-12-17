@@ -75,11 +75,11 @@ public enum UpdateInstall {
         case refuse(String)
     }
 
-    public static let adhocNote = "This build is not notarized. Freefall checked the signed update manifest and the "
+    public static let adhocNote = "This build is not notarized. FreeFall Plus checked the signed update manifest and the "
         + "download's SHA-256 instead. After the restart, macOS will ask you to allow Screen Recording, "
         + "Accessibility and Microphone again."
 
-    public static let runningBroken = "Your installed Freefall's signature does not verify; reinstall from the releases page."
+    public static let runningBroken = "Your installed FreeFall Plus's signature does not verify; reinstall from the releases page."
 
     /// The rule: a running Developer ID build accepts only the same team ID,
     /// and the signed manifest must name that team too. A running ad-hoc build
@@ -220,7 +220,7 @@ public final class UpdateInstaller {
         return (d["CFBundleIdentifier"] as? String, d["CFBundleShortVersionString"] as? String)
     }
 
-    /// Mount the DMG read-only, copy its Freefall.app next to the running
+    /// Mount the DMG read-only, copy its FreeFall Plus.app next to the running
     /// app as .Freefall-update.app, detach, then check the copy: same bundle
     /// id, the version the manifest promised, a signature we trust.
     public func stage(dmg: URL, runningApp: URL, expectedVersion: String, manifestTeamID: String?) throws -> Staged {
@@ -235,14 +235,14 @@ public final class UpdateInstaller {
                 mounter.detach(mount, device: device)
                 try? fm.removeItem(at: mount)
             }
-            let source = mount.appendingPathComponent("Freefall.app")
+            let source = mount.appendingPathComponent("FreeFall Plus.app")
             // attributesOfItem does not follow a final symlink (lstat): a link
-            // named Freefall.app pointing anywhere else is refused, not copied.
+            // named FreeFall Plus.app pointing anywhere else is refused, not copied.
             guard let type = (try? fm.attributesOfItem(atPath: source.path))?[.type] as? FileAttributeType else {
-                throw UpdateInstall.Failure("The disk image has no Freefall.app, so nothing was installed.")
+                throw UpdateInstall.Failure("The disk image has no FreeFall Plus.app, so nothing was installed.")
             }
             guard type == .typeDirectory else {
-                throw UpdateInstall.Failure("The disk image's Freefall.app is a link or a file, not an app, so nothing was installed.")
+                throw UpdateInstall.Failure("The disk image's FreeFall Plus.app is a link or a file, not an app, so nothing was installed.")
             }
             try fm.copyItem(at: source, to: staged)
         } catch let f as UpdateInstall.Failure {
@@ -250,7 +250,7 @@ public final class UpdateInstaller {
             throw f
         } catch {
             try? fm.removeItem(at: staged)
-            throw UpdateInstall.Failure("Could not copy the new version next to Freefall: \(error.localizedDescription)")
+            throw UpdateInstall.Failure("Could not copy the new version next to FreeFall Plus: \(error.localizedDescription)")
         }
         do {
             try check(staged: staged, runningApp: runningApp, expectedVersion: expectedVersion,
@@ -269,7 +269,7 @@ public final class UpdateInstaller {
     func check(staged: URL, runningApp: URL, expectedVersion: String, manifestTeamID: String?) throws {
         let new = Self.bundleInfo(staged), old = Self.bundleInfo(runningApp)
         guard let id = new.id, id == old.id else {
-            throw UpdateInstall.Failure("The downloaded app is not Freefall (\(new.id ?? "no bundle id")), so it was not installed.")
+            throw UpdateInstall.Failure("The downloaded app is not FreeFall Plus (\(new.id ?? "no bundle id")), so it was not installed.")
         }
         guard new.version == expectedVersion else {
             throw UpdateInstall.Failure("The downloaded app is version \(new.version ?? "?"), not \(expectedVersion), so it was not installed.")
@@ -323,7 +323,7 @@ public final class UpdateInstaller {
             _ = try fm.replaceItemAt(runningApp, withItemAt: staged.app, backupItemName: backupName,
                                      options: [.withoutDeletingBackupItem])
         } catch {
-            throw UpdateInstall.Failure("Could not replace Freefall (\(error.localizedDescription)). Nothing was changed.")
+            throw UpdateInstall.Failure("Could not replace FreeFall Plus (\(error.localizedDescription)). Nothing was changed.")
         }
         if fm.fileExists(atPath: backup.path) { try fm.moveItem(at: backup, to: previousApp) }
         let state = UpdateInstall.State(fromVersion: fromVersion, toVersion: staged.version, appPath: runningApp.path,

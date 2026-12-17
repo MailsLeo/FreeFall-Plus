@@ -84,7 +84,7 @@ import Testing
         #expect(BrainLaunch.localEndpoint("not a url") == nil)
     }
 
-    let app = "/src/freefall/app/build/Freefall.app"
+    let app = "/src/freefall/app/build/FreeFall Plus.app"
 
     func command(_ install: BrainLaunch.Install?, files: Set<String>) throws -> BrainLaunch.Command {
         try BrainLaunch.command(install: install, bundlePath: app, uvCandidates: ["/u/.local/bin/uv", "/opt/homebrew/bin/uv"],
@@ -102,7 +102,7 @@ import Testing
 
     @Test func prefersTheBrainBundledInTheApp() throws {
         let bundled = BrainLaunch.bundledPython(bundlePath: app)
-        #expect(bundled == "/src/freefall/app/build/Freefall.app/Contents/Resources/brain/python/bin/python3")
+        #expect(bundled == "/src/freefall/app/build/FreeFall Plus.app/Contents/Resources/brain/python/bin/python3")
         // Even with a recorded venv and a repo next to the app, the DMG build uses its own brain.
         let cmd = try command(.init(python: "/x/.venv/bin/python", root: "/x"),
                               files: [bundled, "/x/.venv/bin/python", "/x/pyproject.toml", "/src/freefall/pyproject.toml"])
@@ -116,9 +116,9 @@ import Testing
 
     @Test func aDamagedBundledBrainAsksForAFreshDownload() {
         let tail = "ModuleNotFoundError: No module named 'websockets'"
-        #expect(BrainLaunch.explain(logTail: tail, port: 8765, bundled: true).contains("Download Freefall again"))
+        #expect(BrainLaunch.explain(logTail: tail, port: 8765, bundled: true).contains("Download FreeFall Plus again"))
         #expect(BrainLaunch.explain(logTail: "dyld: Library not loaded: @executable_path/../lib/libpython3.13.dylib",
-                                    port: 8765, bundled: true).contains("Download Freefall again"))
+                                    port: 8765, bundled: true).contains("Download FreeFall Plus again"))
         #expect(BrainLaunch.explain(logTail: tail, port: 8765).contains("make app"))  // source builds keep their fix
         #expect(BrainLaunch.explain(logTail: "error: port 8765 is already in use.", port: 8765, bundled: true).hasPrefix("Port 8765"))
     }

@@ -80,11 +80,11 @@ import Testing
     }
 
     @Test func parsesOtherStatuses() {
-        let up = Data(#"{"status":"up_to_date","message":"Freefall is up to date."}"#.utf8)
-        #expect(UpdateCheck.parse(up, current: "0.2.0") == .upToDate("Freefall is up to date."))
-        let err = Data(#"{"status":"error","error":"The update is not signed by Freefall's update key, so it was refused."}"#.utf8)
+        let up = Data(#"{"status":"up_to_date","message":"FreeFall Plus is up to date."}"#.utf8)
+        #expect(UpdateCheck.parse(up, current: "0.2.0") == .upToDate("FreeFall Plus is up to date."))
+        let err = Data(#"{"status":"error","error":"The update is not signed by FreeFall Plus's update key, so it was refused."}"#.utf8)
         #expect(UpdateCheck.parse(err, current: "0.2.0")
-            == .failed("The update is not signed by Freefall's update key, so it was refused.", releases: nil))
+            == .failed("The update is not signed by FreeFall Plus's update key, so it was refused.", releases: nil))
         let nokey = Data(#"{"status":"no_key","message":"m","releases_url":"https://github.com/o/freefall/releases"}"#.utf8)
         #expect(UpdateCheck.parse(nokey, current: "0.2.0") == .noKey("m", releasesURL: URL(string: "https://github.com/o/freefall/releases")))
         let nobuild = Data(#"{"status":"no_build","message":"none"}"#.utf8)
@@ -134,7 +134,7 @@ import Testing
         #expect(UpdateCheck.checkArguments(current: "0.2.0")
             == ["-m", "freefall.cli", "update", "check", "--json", "--current", "0.2.0", "--platform", "macos-arm64"])
         #expect(UpdateCheck.downloadArguments(current: "0.2.0", to: "/p/Updates").suffix(2) == ["--to", "/p/Updates"])
-        let bundle = "/Applications/Freefall.app"
+        let bundle = "/Applications/FreeFall Plus.app"
         let bundled = try BrainLaunch.pythonCommand(UpdateCheck.module, install: nil, bundlePath: bundle, uvCandidates: [],
                                                     exists: { $0 == BrainLaunch.bundledPython(bundlePath: bundle) })
         let r = UpdateCheck.Runner(command: bundled, environment: [:])

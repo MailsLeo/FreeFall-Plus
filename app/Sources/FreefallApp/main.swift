@@ -8,7 +8,7 @@ import SwiftUI
 // Freefall: menu-bar app. The Drop lives on screen; this shell is the quiet
 // utility around it (popover, onboarding, settings, history).
 //
-//   Freefall.app                      normal launch
+//   FreeFall Plus.app                      normal launch
 //   FreefallApp --shot popover|onboarding|settings|history [--theme light|dark] [--frame-file PATH]
 //                                     render one window with sample data for screenshots
 //                                     (no brain connection, no microphone, no prompts)
@@ -46,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         appMenu.addItem(updateItem)
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",").target = self
-        appMenu.addItem(withTitle: "Quit Freefall", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit FreeFall Plus", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         main.addItem(appItem)
         let editItem = NSMenuItem()
@@ -78,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         item.button?.target = self
         item.button?.action = #selector(togglePopover)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        item.button?.setAccessibilityLabel("Freefall")
+        item.button?.setAccessibilityLabel("FreeFall Plus")
         statusItem = item
 
         popover.behavior = .transient
@@ -173,14 +173,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             openHistory: { [weak self] in self?.show("history") }).background(P.surface))
         let p = NSPanel(contentViewController: host)
         p.styleMask = [.titled, .closable, .fullSizeContentView]
-        p.title = "Freefall"
+        p.title = "FreeFall Plus"
         p.titleVisibility = .hidden
         p.titlebarAppearsTransparent = true
         p.level = .floating
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        p.setAccessibilityLabel("Freefall command box")
+        p.setAccessibilityLabel("FreeFall Plus command box")
         if let screen = NSScreen.main {
             p.setFrameOrigin(CommandBox.floatingOrigin(size: p.frame.size, visibleFrame: screen.visibleFrame))
         }
@@ -251,7 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         b.imagePosition = .imageOnly
         let mic = state.microphoneOpen ? "麦克风开" : "麦克风关"
         let sharing = state.status == .connected ? state.sendingText : "未连接"
-        let detail = "Freefall\(word) · \(mic) · \(sharing)"
+        let detail = "FreeFall Plus\(word) · \(mic) · \(sharing)"
         b.toolTip = detail
         b.setAccessibilityLabel(detail)
     }
@@ -276,7 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             check.isEnabled = u.menuEnabled
             m.addItem(check)
             if let old = u.installer.rollbackVersion {
-                let back = NSMenuItem(title: "Go back to Freefall \(old)…", action: #selector(UpdateController.rollbackAction),
+                let back = NSMenuItem(title: "Go back to FreeFall Plus \(old)…", action: #selector(UpdateController.rollbackAction),
                                       keyEquivalent: "")
                 back.target = u
                 m.addItem(back)
@@ -286,7 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
         settings.target = self
         m.addItem(settings)
-        m.addItem(withTitle: "Quit Freefall", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        m.addItem(withTitle: "Quit FreeFall Plus", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return m
     }
 
@@ -337,7 +337,7 @@ enum AppWindows {
     static func make(_ name: String, state: AppState, onboardingDone: @escaping () -> Void = {}) -> NSWindow {
         let view: AnyView
         var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
-        var title = "Freefall"
+        var title = "FreeFall Plus"
         switch name {
         case "onboarding":
             let flow = CommandLine.arguments.contains("--models") ? OnboardingFlow(step: .model) : OnboardingFlow()
@@ -353,7 +353,7 @@ enum AppWindows {
             style.insert(.fullSizeContentView)
         case "disclosure":
             view = AnyView(DisclosureView(state: state, done: onboardingDone))
-            title = "What Freefall sends"
+            title = "What FreeFall Plus sends"
         default:
             view = AnyView(PopoverView(state: state).background(.regularMaterial))
         }
@@ -379,15 +379,22 @@ enum StatusIcon {
     static func image(running: Bool) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: true) { _ in
-            let k: CGFloat = 14 / 28
             let p = NSBezierPath()
-            func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: 2 + x * k, y: 2 + y * k) }
-            p.move(to: pt(3, 3))
-            p.line(to: pt(18.43, 7.34))
-            p.appendArc(withCenter: pt(16, 16), radius: 9 * k, startAngle: atan2(7.34 - 16, 18.43 - 16) * 180 / .pi,
-                        endAngle: atan2(18.43 - 16, 7.34 - 16) * 180 / .pi, clockwise: false)
+            p.move(to: NSPoint(x: 1.5, y: 10))
+            p.line(to: NSPoint(x: 16.5, y: 1.5))
+            p.line(to: NSPoint(x: 11, y: 16))
+            p.line(to: NSPoint(x: 7.5, y: 11.5))
             p.close()
+            p.move(to: NSPoint(x: 7.5, y: 11.5))
+            p.line(to: NSPoint(x: 16.5, y: 1.5))
+            // The plus stays visible independently of the activity dot.
+            p.move(to: NSPoint(x: 1, y: 3.5))
+            p.line(to: NSPoint(x: 6, y: 3.5))
+            p.move(to: NSPoint(x: 3.5, y: 1))
+            p.line(to: NSPoint(x: 3.5, y: 6))
             p.lineWidth = 1.4
+            p.lineCapStyle = .round
+            p.lineJoinStyle = .round
             NSColor.black.setStroke()
             p.stroke()
             if running {

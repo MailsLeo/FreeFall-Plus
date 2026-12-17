@@ -13,6 +13,11 @@ cd "$(dirname "$0")/.."
 CLT_FW=/Library/Developer/CommandLineTools/Library/Developer/Frameworks
 CLT_LIB=/Library/Developer/CommandLineTools/Library/Developer/usr/lib
 if [ -d "$CLT_FW/Testing.framework" ] && ! xcrun --show-sdk-platform-path >/dev/null 2>&1; then
+  # Recent CLT releases place the Swift Testing macros in a separate folder.
+  plugins=/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing
+  if [ -f "$plugins/libTestingMacros.dylib" ]; then
+    set -- -Xswiftc -plugin-path -Xswiftc "$plugins" "$@"
+  fi
   exec swift test \
     -Xswiftc -F -Xswiftc "$CLT_FW" \
     -Xlinker -rpath -Xlinker "$CLT_FW" \

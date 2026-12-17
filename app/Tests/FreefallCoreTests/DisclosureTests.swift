@@ -5,15 +5,15 @@ import Testing
 @Suite struct DisclosureTests {
     @Test func firstRunTextNamesTheProvider() {
         #expect(Disclosure.firstRun(recipients: ["OpenAI"])
-            == "Freefall sends your screen, your voice and the text of the app you are using to OpenAI. Screen capture starts on request and stops when the task ends.")
+            == "FreeFall Plus sends your screen, your voice and the text of the app you are using to OpenAI. Screen capture starts on request and stops when the task ends.")
         #expect(Disclosure.firstRun(recipients: ["OpenRouter", "Google", "OpenAI"])
-            == "Freefall sends your screen, your voice and the text of the app you are using to OpenRouter, Google and OpenAI. Screen capture starts on request and stops when the task ends.")
+            == "FreeFall Plus sends your screen, your voice and the text of the app you are using to OpenRouter, Google and OpenAI. Screen capture starts on request and stops when the task ends.")
         #expect(Disclosure.firstRun(recipients: []).contains("on this Mac only"))
     }
 
     @Test func voiceThatStaysOnTheMacIsNotListedAsSent() {
         #expect(Disclosure.firstRun(recipients: ["OpenAI"], voiceLocal: true)
-            == "Freefall sends your screen and the text of the app you are using to OpenAI. Screen capture starts on request and stops when the task ends. Your voice stays on this Mac.")
+            == "FreeFall Plus sends your screen and the text of the app you are using to OpenAI. Screen capture starts on request and stops when the task ends. Your voice stays on this Mac.")
         // Live is refused while voice stays local, so its company is not a recipient.
         #expect(Disclosure.recipients(provider: "Anthropic", liveProvider: "gemini-live:gemini-4-live", openAIKey: true, voiceLocal: true)
             == ["Anthropic", "OpenAI"])
@@ -47,20 +47,20 @@ import Testing
         // The setup-level first run passes it through.
         #expect(Disclosure.firstRun(provider: "Anthropic", model: nil, liveProvider: "gemini-live:x", liveOn: true,
                                     openAIKey: false, voiceLocal: true)
-            == "Freefall sends your screen and the text of the app you are using to Anthropic. Screen capture starts on request and stops when the task ends. Your voice stays on this Mac.")
+            == "FreeFall Plus sends your screen and the text of the app you are using to Anthropic. Screen capture starts on request and stops when the task ends. Your voice stays on this Mac.")
         #expect(Disclosure.firstRun(provider: "Anthropic", model: nil, liveProvider: "gemini-live:x", liveOn: true, openAIKey: false)
             .contains("to Anthropic and Google"))
     }
 
     @Test func localVoiceAndMemoryBothShow() {
         let both = Disclosure.firstRun(recipients: ["OpenAI"], voiceLocal: true, memoryOn: true)
-        #expect(both == "Freefall sends your screen and the text of the app you are using to OpenAI. Screen capture starts on request and stops when the task ends. Your voice stays on this Mac. "
+        #expect(both == "FreeFall Plus sends your screen and the text of the app you are using to OpenAI. Screen capture starts on request and stops when the task ends. Your voice stays on this Mac. "
             + Disclosure.memorySent)
         #expect(!both.contains("your voice and"))
         // The setup-level overload passes both through.
         #expect(Disclosure.firstRun(provider: "Anthropic", model: nil, liveProvider: "gemini-live:x", liveOn: true,
                                     openAIKey: false, voiceLocal: true, memoryOn: true)
-            == "Freefall sends your screen and the text of the app you are using to Anthropic. Screen capture starts on request and stops when the task ends. Your voice stays on this Mac. "
+            == "FreeFall Plus sends your screen and the text of the app you are using to Anthropic. Screen capture starts on request and stops when the task ends. Your voice stays on this Mac. "
             + Disclosure.memorySent)
     }
 
@@ -100,7 +100,7 @@ import Testing
                                     liveOn: true, openAIKey: false).contains("to Google."))
         #expect(Disclosure.firstRun(provider: "OpenAI", model: "gpt-6-luna", liveProvider: "gemini-live:gemini-4-live",
                                     liveOn: false, openAIKey: true)
-            == "Freefall sends your screen, your voice and the text of the app you are using to OpenAI. Screen capture starts on request and stops when the task ends.")
+            == "FreeFall Plus sends your screen, your voice and the text of the app you are using to OpenAI. Screen capture starts on request and stops when the task ends.")
         #expect(Disclosure.firstRun(provider: "Anthropic", model: nil, liveProvider: "gemini-live:gemini-4-live",
                                     liveOn: true, openAIKey: false).contains("to Anthropic and Google."))
     }
@@ -112,7 +112,7 @@ import Testing
         #expect(Disclosure.recipients(provider: ChatGPTPlan.providerName, liveProvider: nil, openAIKey: false) == ["OpenAI"])
         let text = Disclosure.firstRun(provider: ChatGPTPlan.providerName, model: nil, liveProvider: "gemini-live:gemini-4-live",
                                        liveOn: false, openAIKey: false)
-        #expect(text == "Freefall sends your screen, your voice and the text of the app you are using to OpenAI. Screen capture starts on request and stops when the task ends.")
+        #expect(text == "FreeFall Plus sends your screen, your voice and the text of the app you are using to OpenAI. Screen capture starts on request and stops when the task ends.")
         #expect(Disclosure.menuBarTitle(capture: .screen, targetApp: nil,
                                         recipients: Disclosure.recipients(provider: ChatGPTPlan.providerName, liveProvider: nil,
                                                                           openAIKey: false)) == "Screen → OpenAI")
@@ -234,7 +234,7 @@ import Testing
         #expect(Disclosure.plannerName(provider: "OpenAI", model: "gpt-6-luna") == "OpenAI")
         #expect(Disclosure.plannerName(provider: "Local", model: "qwen/qwen2.5vl") == nil)  // stays on the Mac
         #expect(Disclosure.firstRun(recipients: ["OpenRouter (Google model)", "OpenAI"])
-            == "Freefall sends your screen, your voice and the text of the app you are using to OpenRouter (Google model) and OpenAI. Screen capture starts on request and stops when the task ends.")
+            == "FreeFall Plus sends your screen, your voice and the text of the app you are using to OpenRouter (Google model) and OpenAI. Screen capture starts on request and stops when the task ends.")
     }
 
     /// Idle: frames stay with the brain on this Mac until you ask.

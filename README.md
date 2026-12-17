@@ -1,3 +1,5 @@
+<img src="assets/freefall-plus.png" width="112" alt="FreeFall Plus">
+
 # FreeFall Plus
 
 面向 macOS 的语音助手。在菜单栏打开连续语音，说「小助手，打开计算器」，就能用语音发起任务。首次体验建议先用 **Dry-run** 预览操作。
@@ -13,7 +15,17 @@
 
 > 开启连续语音期间麦克风保持开启。使用在线转写时，请先核对服务地址和上传设置。关闭本地唤醒检测后，未含唤醒词的语音也可能被上传。详见[在线语音说明](#online-hands-free-commands-on-macos)。
 
-## Install
+## 安装 FreeFall Plus
+
+[下载 macOS 安装包（Apple 芯片）](https://github.com/MailsLeo/FreeFall-Plus/releases/latest/download/FreeFall-Plus-macOS-arm64.dmg) · [版本说明与 SHA-256 校验文件](https://github.com/MailsLeo/FreeFall-Plus/releases/latest)
+
+适用于 macOS 14 及以上的 Apple 芯片 Mac。打开 DMG，将 **FreeFall Plus** 拖入「应用程序」，再从那里启动。应用在菜单栏显示纸飞机图标，已内置 Python 运行环境。
+
+此版本采用临时签名，未经 Apple 公证。请从本仓库下载并核对校验值。如果系统阻止首次启动，请在确认来源后前往「系统设置 → 隐私与安全性」查看「仍要打开」选项。
+
+FreeFall Plus 使用独立的应用标识和钥匙串服务。已安装原版的用户需要重新授权并配置密钥。两个版本默认使用相同的本地服务端口和快捷键，建议先退出原版。
+
+## Install from source
 
 在 macOS 14 或更新版本上安装 Xcode 命令行工具（`xcode-select --install`），并准备 Python 3.11+ 或 [uv](https://docs.astral.sh/uv/)。部分本地语音功能需要 macOS 26 和对应语言资源。
 
@@ -21,10 +33,10 @@
 git clone https://github.com/MailsLeo/FreeFall-Plus.git
 cd FreeFall-Plus
 make app
-open app/build/Freefall.app
+open "app/build/FreeFall Plus.app"
 ```
 
-增强版沿用 `Freefall.app` 名称和应用标识。若已安装原版，建议先退出原版，再从构建目录启动。下方英文文档和截图沿用上游项目，界面可能与增强版有所不同。
+下方英文文档和截图沿用上游项目，界面可能与增强版有所不同。
 
 ## Getting started
 
@@ -195,13 +207,13 @@ Live mode is a preview. Results with real models are still being measured, and t
 Freefall for Mac is a menu-bar app in `app/` (Swift, macOS 14 or later). It captures the screen, streams it with your voice to the Freefall brain, and runs the brain's commands. Build it with the Command Line Tools; Xcode is not needed.
 
 ```bash
-make app                             # .venv brain + app/build/Freefall.app, ad-hoc signed
+make app                             # .venv brain + app/build/FreeFall Plus.app, ad-hoc signed
 make app-debug                       # same with a faster debug build
 ```
 
 Every ad-hoc build has a new signature, and macOS ties Screen Recording, Accessibility, Input Monitoring and Microphone to it, so after a rebuild those permissions quietly stop working (System Settings still shows them on, for the old build). If you rebuild often, use `make app-stable`: it creates a self-signed signing identity in its own keychain on the first run (`app/scripts/local-identity.sh`) and signs every later build with it, so the permissions you grant once are kept. The identity stays on your Mac and is not a Developer ID. Switching an existing install from ad-hoc to `make app-stable` needs one last round of granting.
 
-When nothing answers at the brain URL (`ws://127.0.0.1:8765/v1/session` by default), the app starts the brain from this folder's `.venv` (or with `uv run`) using the model you picked, and stops it when you quit. The key you paste in onboarding or Settings is stored in your login Keychain and handed only to that brain process, as its environment: never over the network, never to files or logs. Saving a key or picking another model restarts that brain, so a pasted key works right away. If something is missing, the popover says what to run. The brain's log is `~/Library/Logs/Freefall/brain.log`.
+When nothing answers at the brain URL (`ws://127.0.0.1:8765/v1/session` by default), the app starts the brain from this folder's `.venv` (or with `uv run`) using the model you picked, and stops it when you quit. The key you paste in onboarding or Settings is stored in your login Keychain and handed only to that brain process, as its environment: never over the network, never to files or logs. Saving a key or picking another model restarts that brain, so a pasted key works right away. If something is missing, the popover says what to run. The brain's log is `~/Library/Logs/FreeFall Plus/brain.log`.
 
 To run the brain yourself (another port, a remote machine, your own keys from the environment), start it first and the app uses it as is, or turn off "Start the brain automatically" in Settings. Keys saved in the app are not sent to a brain you started; export them before `freefall serve`:
 
@@ -355,7 +367,7 @@ Speech-to-text (`--stt`) for push to talk: `openai:gpt-4o-mini-transcribe` by de
 | `whisper:small` | 250 MB | 99 languages, weaker on single words |
 | `whisper:turbo` | 1.1 GB | 99 languages, slow on Intel Macs |
 
-In the app, download and pick one in Settings > Voice. From the command line: `freefall speech-model install parakeet:v3`, then `freefall serve --stt parakeet:v3`. The speech engine (ONNX Runtime, about 121 MB) comes with Freefall.dmg; a source install adds it when its Python is 3.12 or 3.13 (`make app`, or `pip install -e '.[local-stt]'`). Nothing installs Python packages later: Settings > Voice only downloads the model. While a model here is in use, your voice stays on this Mac and Live mode stays off. Files come from Hugging Face, pinned to a revision and checked by SHA-256; a copy already downloaded by Handy is reused. After that, transcription is offline. Parakeet and Canary are by NVIDIA (CC BY 4.0), Whisper by OpenAI; the ONNX files are by istupakov and onnx-community.
+In the app, download and pick one in Settings > Voice. From the command line: `freefall speech-model install parakeet:v3`, then `freefall serve --stt parakeet:v3`. The speech engine (ONNX Runtime, about 121 MB) comes with FreeFall-Plus-macOS-arm64.dmg; a source install adds it when its Python is 3.12 or 3.13 (`make app`, or `pip install -e '.[local-stt]'`). Nothing installs Python packages later: Settings > Voice only downloads the model. While a model here is in use, your voice stays on this Mac and Live mode stays off. Files come from Hugging Face, pinned to a revision and checked by SHA-256; a copy already downloaded by Handy is reused. After that, transcription is offline. Parakeet and Canary are by NVIDIA (CC BY 4.0), Whisper by OpenAI; the ONNX files are by istupakov and onnx-community.
 
 To remove a downloaded model, run `freefall speech-model remove <model>`, for example `freefall speech-model remove parakeet:v3`. If Windows says a file is in use, close the program using the model and retry. The command prints `missing` once the model folder is gone.
 
